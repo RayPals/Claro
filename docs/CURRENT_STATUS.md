@@ -1,12 +1,15 @@
 # Claro current status
 
-Development version: **v2026.10.25.014405**
+Development version: **v2026.12.11.224517**
 
 Claro is a **learning tool first**. The development timestamp identifies source;
 it does not mean that a release was published or every platform was tested.
 See [release status](RELEASE_STATUS.md) for dated, artifact-specific evidence.
 
 ## Beginner core — tested learning path
+
+Dividing by zero stops the calculation and reports the source line. For example,
+change `SAY 6 / 0` to `SAY 6 / 2` to print `3`. Try another nonzero divisor.
 
 - Input/output, variables, arithmetic, decisions, loops, lists, simple functions,
   and text-file save/load have executable lesson/example coverage.

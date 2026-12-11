@@ -1,6 +1,6 @@
 # Claro Graphics Status
 
-Current release: **Claro v2026.10.25.014405**
+Current release: **Claro v2026.12.11.224517**
 
 Graphics support is intentionally separated from the stable beginner console workflow.
 

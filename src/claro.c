@@ -1,5 +1,5 @@
 /*
-  Claro v2026.10.25.014405 - Networking Reliability Release
+  Claro v2026.12.11.224517 - Networking Reliability Release
 
   A compact, buildable Claro interpreter focused on the beginner-friendly
   teaching core: readable commands, simple expressions, functions, collections,
@@ -45,7 +45,7 @@ int pclose(FILE *stream);
 #define F_OK 0
 #endif
 
-#define CLARO_VERSION "Claro v2026.10.25.014405"
+#define CLARO_VERSION "Claro v2026.12.11.224517"
 #define CLARO_MAX_CALL_DEPTH 256
 #define CLARO_MAX_EXPR_DEPTH 128
 #define CLARO_MAX_BLOCK_DEPTH 128
@@ -1184,8 +1184,13 @@ static Value parse_mul(Runtime *rt, Tokens *ts) {
             Value r = parse_unary(rt, ts);
             if (strcmp(op, "*") == 0)
                 out = v_num(v_number(v) * v_number(r));
-            else
-                out = v_num(v_number(r) == 0 ? 0 : v_number(v) / v_number(r));
+            else if (v_number(r) == 0) {
+                rt_error(rt, "", 0, "Cannot divide by zero. Use a number other than zero after /.");
+                value_free(v);
+                value_free(r);
+                return v_none();
+            } else
+                out = v_num(v_number(v) / v_number(r));
             value_free(v);
             value_free(r);
             v = out;
@@ -6778,12 +6783,12 @@ static int create_new_project(const char *name) {
     claro_snprintf(path, sizeof(path), "%s/claro.project", name);
     claro_snprintf(
         text, sizeof(text),
-        "manifest-version: 1\nname: %s\nmain: main.claro\nversion: v2026.10.25.014405\npackages:\n",
+        "manifest-version: 1\nname: %s\nmain: main.claro\nversion: v2026.12.11.224517\npackages:\n",
         name);
     write_text_file_simple(path, text);
     claro_snprintf(path, sizeof(path), "%s/claro.lock", name);
     write_text_file_simple(path,
-                           "# Claro package lock\nlock-version: 1\nversion: v2026.10.25.014405\n");
+                           "# Claro package lock\nlock-version: 1\nversion: v2026.12.11.224517\n");
     claro_snprintf(path, sizeof(path), "%s/README.md", name);
     write_text_file_simple(
         path, "# My Claro Project\n\nBuild Claro, then run this project with:\n\n```bash\nclaro "
@@ -6880,7 +6885,7 @@ static void ensure_project_file(void) {
     if (!file_exists_simple("claro.project"))
         write_text_file_simple("claro.project",
                                "manifest-version: 1\nname: ClaroProject\nmain: "
-                               "main.claro\nversion: v2026.10.25.014405\npackages:\n");
+                               "main.claro\nversion: v2026.12.11.224517\npackages:\n");
 }
 static char *project_value(const char *key) {
     char *txt = read_file_text("claro.project");
@@ -7006,7 +7011,7 @@ static int write_package_lock(void) {
         free(txt);
         return 0;
     }
-    fputs("# Claro package lock\nlock-version: 1\nversion: v2026.10.25.014405\n", f);
+    fputs("# Claro package lock\nlock-version: 1\nversion: v2026.12.11.224517\n", f);
     p = txt;
     while (*p) {
         char *line = p;
@@ -7489,7 +7494,7 @@ static int package_doctor(void) {
     }
     if (txt && !package_lock_release_version_matches(txt)) {
         printf(
-            "  BAD lock release version: expected exactly one version: v2026.10.25.014405 line\n");
+            "  BAD lock release version: expected exactly one version: v2026.12.11.224517 line\n");
         ok = 0;
     }
     free(txt);
@@ -7653,7 +7658,7 @@ static int run_package_cmd(int argc, char **argv, int arg) {
 static int print_ide_info(void) {
     printf("{\n");
     printf("  \"language\": \"Claro\",\n");
-    printf("  \"version\": \"v2026.10.25.014405\",\n");
+    printf("  \"version\": \"v2026.12.11.224517\",\n");
     printf("  \"file_extensions\": [\".claro\"],\n");
     printf("  \"keywords\": "
            "[\"SAY\",\"ASK\",\"SET\",\"IF\",\"ELSE\",\"ENDIF\",\"END\",\"REPEAT\",\"UNTIL\","
@@ -8003,7 +8008,7 @@ static int run_validate(void) {
     printf(
         "%s\n",
         fails ? "Validation found problems."
-              : "Validation passed. Claro v2026.10.25.014405 foundation checks are ready for use.");
+              : "Validation passed. Claro v2026.12.11.224517 foundation checks are ready for use.");
     return fails ? 1 : 0;
 }
 
