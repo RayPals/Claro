@@ -43,4 +43,4 @@ with tempfile.TemporaryDirectory() as td:
     run([str(local), "package", "remove", "text"], cwd=proj)
     run([str(local), "run"], cwd=proj)
 
-print("Validation passed. Claro v2026.12.11.224517 networking reliability is ready for use.")
+print("Validation passed. Claro v2026.12.13.172910 networking reliability is ready for use.")

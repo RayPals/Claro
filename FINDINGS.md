@@ -1,0 +1,94 @@
+# Language correctness — review baseline d69c360
+
+- Division by zero (`SAY 1 / 0`): fixed in baseline; see tools/validate_division.py.
+- Critical: missing block ending. Strict C89 reproduction below: check exited 1 at line 1; typecheck exited 0; run printed Hi three times and exited 0. All should reject before execution.
+
+```claro
+DO 2 TIMES
+    SAY "Hi"
+```
+
+Local fix v2026.12.13.085243: execution previously treated a failed block search
+as a usable loop boundary. Shared validation now rejects the example in all
+three modes at line 1 (exit 1, no `Hi`). `tools/validate_block_endings.py`
+covers missing and repaired endings, nesting, compatibility and import errors.
+It also exercises indented `UNTIL YES`, previously read as the variable `NTIL`.
+
+The full gate exposed a missing `END` in `typecheck_object_field_typed_good.claro`.
+The baseline checker rejected that fixture while typecheck passed. Restored the
+class ending without changing the typed assignment or its expected result.
+
+The recursion guard used unsupported `ENDTEACH` and tried to catch an error
+while requiring a failing exit. Use `END` and an uncaught recursive `CALL`;
+require exit 1 and the unchanged 256-call diagnostic.
+
+## Function arguments — v2026.12.13.085850
+
+```claro
+TEACH add a b
+    RETURN a + b
+END
+DO add 2
+```
+
+Before: `check` and `run` exited 0; `typecheck` already rejected line 4.
+The runtime supplied NONE for missing arguments and ignored extras. All three
+now reject this call at line 4. Repair: `DO add 2 3`, then `SAY RESULT` prints 5.
+`tools/validate_function_arity.py` tests exact diagnostics, no body output,
+forward calls, recovery, quoted commas and both call spellings. Method counts
+are enforced by the runtime and type checker; `check` does not infer object types.
+
+## Shared expression syntax — v2026.12.13.090507
+
+Before: `SAY 2 +`, `SAY (2 + 3` and `SAY 2 3` passed both checkers but
+failed at runtime. `SAY "unfinished` passed typecheck. `SAY 2 + *` actually
+printed `2*`. All now fail at the source line in all three modes.
+
+`tools/validate_expression_syntax.py` checks syntax without looking up values
+or evaluating arithmetic. It covers SAY, ordinary SET, IF, DO ... TIMES and
+UNTIL. The runtime checks these before executing the file, except in TEACH
+and TRY bodies, where errors remain catchable at their original line. Both
+checkers inspect those bodies. A zero divisor is still a runtime error.
+The syntax checker now registers `score`, not `score AS NUMBER`, after an
+annotated SET. This pass does not extend preflight to field assignments,
+RETURN, call arguments or every command-specific expression.
+
+## Variable spelling — v2026.12.13.091100
+
+```claro
+SET score 5
+SAY scroe
+```
+
+Before: `check` suggested `score` at line 2, `run` reported the unknown name
+without a hint, and `typecheck` exited 0. Runtime and checker now share a
+nearest-name search. Both reject line 2 with `Did you mean "score"?`.
+`SAY score` prints 5. No automatic substitutions; tied names get no hint.
+`tools/validate_variable_hints.py` also checks the file, line and caught error
+inside an imported function. Typecheck does not perform this name check.
+
+## Function scope — v2026.12.13.172910
+
+`SET score 99` / `TEACH show score` / `SAY score` / `END` / `DO show 5` /
+`SAY score` printed 5 twice. The old setter treated the first binding in an
+empty frame as global. A fresh local binding now hides the global. The same
+program prints 5 then 99. The checker drops function names introduced as
+parameters or locals at the matching end. `tools/validate_function_scope.py`
+exercises recursive calls, typed shadowing, method field writeback, error
+unwinding, text returns, zero-argument locals and intentional global updates.
+
+Separate findings: `SET temp "text"` is mistaken for a type annotation;
+`check` reports a valid `SAY box.score` as unknown even though typecheck and
+run succeed. Typecheck still does not generally diagnose unknown names.
+
+## Decimal comparisons — v2026.12.13.130010
+
+On the strict C89 Linux build, `SAY 0.1 + 0.2` printed `0.3`, but comparing
+that sum to `0.3` gave `NO` for `=` and `IS`, `YES` for `!=` and `>`.
+Even the printed difference was `0`. `num_to_string` formats display output;
+`value_compare` compares the stored numbers. Retain exact numeric equality.
+No parser, comparison, or formatting change. No native Windows claim.
+
+`tools/validate_decimal_comparisons.py` runs the examples in `docs/DECIMALS.md`
+through check, typecheck and run. Whole cents distinguish a one-cent difference;
+explicit bounds accept both endpoints and reject readings on either side.

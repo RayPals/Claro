@@ -1,6 +1,6 @@
 # Claro Language Specification
 
-Current package: **Claro v2026.12.11.224517**
+Current package: **Claro v2026.12.13.172910**
 Status: **Living v1 specification**
 
 This document defines the intended behavior of the Claro language. It is written to reduce breaking changes and keep the v1 line teachable and predictable.
@@ -62,7 +62,16 @@ SET name TO "Alex"
 SET n TO 10
 ```
 
-### 5.2 Built-ins
+### 5.2 Function scope
+
+Each call gets fresh parameter bindings, including recursive calls. A parameter
+hides a global of the same name and does not inherit its type annotation.
+`SET` updates a parameter or local first, otherwise an existing global; new
+names inside the call are local. A called function does not see its caller's
+locals. On return or error the caller's bindings are restored. Return values
+and caught-error metadata remain available through the built-ins below.
+
+### 5.3 Built-ins
 These names are used by the runtime:
 
 - RESULT — value returned by the most recent CALL
@@ -90,6 +99,10 @@ Operators (high → low precedence):
 Rules:
 - `+` concatenates text if either operand is TEXT.
 - Comparisons return BOOL.
+- For finite NUMBER values, `=` and `IS` compare the stored numbers exactly;
+  `!=` is the opposite. Display rounding does not affect comparisons. No
+  implicit tolerance is applied. See [Decimal comparisons](DECIMALS.md)
+  for examples using whole cents and measurement ranges.
 
 ---
 

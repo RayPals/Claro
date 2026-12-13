@@ -1,6 +1,6 @@
 # Claro Complete Platform Roadmap
 
-Current release: **Claro v2026.12.11.224517**
+Current release: **Claro v2026.12.13.172910**
 
 This roadmap tracks the larger goal: Claro as a complete beginner-friendly programming platform, not only a toy scripting interpreter.
 

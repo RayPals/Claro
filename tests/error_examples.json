@@ -49,7 +49,7 @@
     "filename": "variable.claro",
     "mode": "run",
     "code": "SET score 10\nSAY socre\n",
-    "diagnostic": "variable.claro:2: I do not know the variable \"socre\" yet.",
+    "diagnostic": "variable.claro:2: I do not know the variable \"socre\" yet. Did you mean \"score\"?",
     "repair": "SET score 10\nSAY score\n",
     "output": "10\n"
   }

@@ -33,6 +33,15 @@ SET score score + 1
 SAY score
 ```
 
+This prints `1`. Try changing `score + 1` to `score + 2` and predict the result.
+
+If you write `SAY 2 +`, add a value after `+`. If you write `SAY 2 3`, put
+an operator between the numbers. Both repairs can give you `SAY 2 + 3`,
+which prints `5`. Match each `(` with a `)`, as in `SAY (2 + 3) * 4`.
+
+Why can `0.1 + 0.2` print `0.3` but fail an equality test? Try the
+[decimal lesson](DECIMALS.md) to compare prices and measurements.
+
 ## 5. Make a decision
 
 ```claro
@@ -54,6 +63,10 @@ DO 3 TIMES
     SAY "Practice helps"
 END
 ```
+
+You should see `Practice helps` three times. Change `3` to `2` and run it again.
+If you forget `END`, Claro points to the `DO` line before running the file.
+Put `END` on its own line after the last command you want to repeat.
 
 ## 7. Use a list
 

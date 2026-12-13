@@ -40,12 +40,18 @@ def main():
     run([sys.executable, "tools/validate_c89.py"])
     run([sys.executable, "tools/validate_msvc6_source.py"])
     out = run([str(EXE), "--version"])
-    if "Claro v2026.12.11.224517" not in out:
+    if "Claro v2026.12.13.172910" not in out:
         raise SystemExit("Wrong version string")
     run([str(EXE), "test"])
     run([str(EXE), "validate"])
     run([sys.executable, "tools/validate_first_hour.py"])
     run([sys.executable, "tools/validate_division.py"])
+    run([sys.executable, "tools/validate_block_endings.py"])
+    run([sys.executable, "tools/validate_function_arity.py"])
+    run([sys.executable, "tools/validate_function_scope.py"])
+    run([sys.executable, "tools/validate_expression_syntax.py"])
+    run([sys.executable, "tools/validate_variable_hints.py"])
+    run([sys.executable, "tools/validate_decimal_comparisons.py"])
     run([sys.executable, "tools/validate_learning_syntax.py"])
     run([sys.executable, "tools/validate_error_locations.py"])
     run([sys.executable, "tools/validate_error_guide.py"])
@@ -60,7 +66,7 @@ def main():
     run([sys.executable, "tools/validate_version_convention.py"])
     run([sys.executable, "tools/validate_documentation_status.py"])
     run([str(EXE), "examples/networking.claro"])
-    print("v2026.12.11.224517 validation complete")
+    print("v2026.12.13.172910 validation complete")
 
 if __name__ == "__main__":
     main()

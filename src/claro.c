@@ -1,5 +1,5 @@
 /*
-  Claro v2026.12.11.224517 - Networking Reliability Release
+  Claro v2026.12.13.172910 - Networking Reliability Release
 
   A compact, buildable Claro interpreter focused on the beginner-friendly
   teaching core: readable commands, simple expressions, functions, collections,
@@ -45,7 +45,7 @@ int pclose(FILE *stream);
 #define F_OK 0
 #endif
 
-#define CLARO_VERSION "Claro v2026.12.11.224517"
+#define CLARO_VERSION "Claro v2026.12.13.172910"
 #define CLARO_MAX_CALL_DEPTH 256
 #define CLARO_MAX_EXPR_DEPTH 128
 #define CLARO_MAX_BLOCK_DEPTH 128
@@ -646,11 +646,8 @@ static Value rt_get(Runtime *rt, const char *name) {
 static int rt_has(Runtime *rt, const char *name) {
     return env_find(rt->locals, name) || env_find(rt->globals, name);
 }
-static void rt_set(Runtime *rt, const char *name, Value val) {
-    Var **head = rt->locals ? &rt->locals : &rt->globals;
+static void env_set(Var **head, const char *name, Value val) {
     Var *v = env_find(*head, name);
-    if (!v && rt->locals)
-        v = env_find(rt->globals, name);
     if (v) {
         value_free(v->val);
         v->val = v_copy(val);
@@ -663,17 +660,17 @@ static void rt_set(Runtime *rt, const char *name, Value val) {
     *head = v;
 }
 static void rt_set_global(Runtime *rt, const char *name, Value val) {
-    Var *v = env_find(rt->globals, name);
-    if (v) {
-        value_free(v->val);
-        v->val = v_copy(val);
-        return;
-    }
-    v = (Var *)xmalloc(sizeof(Var));
-    v->name = xstrdup(name);
-    v->val = v_copy(val);
-    v->next = rt->globals;
-    rt->globals = v;
+    env_set(&rt->globals, name, val);
+}
+/* Parameters always bind locally. Ordinary assignments update an existing
+   global only if it is not shadowed; even a zero-argument call has a frame. */
+static Var **assignment_scope(Runtime *rt, const char *name) {
+    if (rt->call_depth && (env_find(rt->locals, name) || !env_find(rt->globals, name)))
+        return &rt->locals;
+    return &rt->globals;
+}
+static void rt_set(Runtime *rt, const char *name, Value val) {
+    env_set(assignment_scope(rt, name), name, val);
 }
 
 static void rt_error(Runtime *rt, const char *file, int line, const char *fmt, ...);
@@ -798,9 +795,7 @@ static void type_key_for(const char *name, char *out, size_t n) {
 static const char *runtime_type_for(Runtime *rt, const char *name, char *buf, size_t n) {
     Var *entry;
     type_key_for(name, buf, n);
-    entry = env_find(rt->locals, buf);
-    if (!entry)
-        entry = env_find(rt->globals, buf);
+    entry = env_find(*assignment_scope(rt, name), buf);
     if (entry && entry->val.type == V_STR && entry->val.str && entry->val.str[0])
         return entry->val.str;
     return NULL;
@@ -816,7 +811,7 @@ static int rt_set_checked(Runtime *rt, const char *file, int line, const char *n
         Value metadata;
         type_key_for(name, key, sizeof(key));
         metadata = v_str(type);
-        rt_set(rt, key, metadata);
+        env_set(assignment_scope(rt, name), key, metadata);
         value_free(metadata);
         oldtype = type;
     } else
@@ -847,7 +842,7 @@ static int rt_set_checked(Runtime *rt, const char *file, int line, const char *n
 }
 static void graphics_note(Runtime *rt, const char *what) {
     (void)what;
-    rt_set(rt, "GRAPHICS_READY", v_bool(1));
+    rt_set_global(rt, "GRAPHICS_READY", v_bool(1));
 }
 
 static void rt_error(Runtime *rt, const char *file, int line, const char *fmt, ...) {
@@ -870,12 +865,12 @@ static void rt_error(Runtime *rt, const char *file, int line, const char *fmt, .
     rt->err_file = xstrdup(nfile);
     rt->err_line = line;
     message = v_str(buf);
-    rt_set(rt, "LASTERROR", message);
+    rt_set_global(rt, "LASTERROR", message);
     value_free(message);
     file_value = v_str(nfile);
-    rt_set(rt, "LASTERRORFILE", file_value);
+    rt_set_global(rt, "LASTERRORFILE", file_value);
     value_free(file_value);
-    rt_set(rt, "LASTERRORLINE", v_num(line));
+    rt_set_global(rt, "LASTERRORLINE", v_num(line));
     free(nfile);
 }
 static void rt_clear_error(Runtime *rt) {
@@ -998,6 +993,7 @@ typedef struct {
     int n, cap, pos;
     int depth;
     const char *error;
+    char detail[256];
 } Tokens;
 static void toks_add(Tokens *ts, const char *s, size_t n) {
     if (ts->n >= ts->cap) {
@@ -1101,25 +1097,47 @@ static int tok_match(Tokens *ts, const char *s) {
     }
     return 0;
 }
+#define UNKNOWN_VARIABLE "I do not know the variable \"%s\" yet."
+#define VARIABLE_HINT UNKNOWN_VARIABLE " Did you mean \"%s\"?"
+static const char *suggest_variable_name(const char *word, const Var *locals, const Var *globals);
+
+/* With no runtime, consume exactly the same tokens without looking up names,
+   calculating values or allocating containers. Keep the first syntax error. */
+static void expression_error(Tokens *ts, const char *message) {
+    if (!ts->error)
+        ts->error = message;
+}
 static Value parse_expr(Runtime *rt, Tokens *ts);
 static Value parse_primary(Runtime *rt, Tokens *ts) {
     char *t = tok_next(ts);
     Value v;
     if (!t) {
         if (ts->n)
-            rt_error(rt, "", 0, "This expression needs a value after the operator.");
+            expression_error(ts, "This expression needs a value after the operator.");
         return v_none();
     }
     if (strcmp(t, "(") == 0) {
         v = parse_expr(rt, ts);
         if (!tok_match(ts, ")"))
-            rt_error(rt, "", 0, "This expression needs a closing parenthesis: ).");
+            expression_error(ts, "This expression needs a closing parenthesis: ).");
         return v;
     }
     if (strcmp(t, ")") == 0) {
-        rt_error(rt, "", 0, "This expression needs a value before the closing parenthesis.");
+        expression_error(ts, "This expression needs a value before the closing parenthesis.");
         return v_none();
     }
+    if (!strcmp(t, "+") || !strcmp(t, "*") || !strcmp(t, "/") || !strcmp(t, ",") ||
+        !strcmp(t, "=") || !strcmp(t, "!=") || !strcmp(t, "<") || !strcmp(t, ">") ||
+        !strcmp(t, "<=") || !strcmp(t, ">=") || ci_eq(t, "AND") || ci_eq(t, "OR") ||
+        ci_eq(t, "IS")) {
+        if (!ts->error) {
+            claro_snprintf(ts->detail, sizeof(ts->detail), "This expression needs a value before %s.", t);
+            ts->error = ts->detail;
+        }
+        return v_none();
+    }
+    if (!rt)
+        return v_none();
     if (t[0] == '\001')
         return v_str(t + 1);
     if (ci_eq(t, "YES"))
@@ -1139,15 +1157,14 @@ static Value parse_primary(Runtime *rt, Tokens *ts) {
         if (end && *end == 0)
             return v_num(d);
     }
-    /* Because tokenizer stores string literals as raw token text, quoted and bare identifiers are
-     * ambiguous. Bare identifiers resolve to variables; unresolved become strings only when they
-     * came from quotes. We mark quoted literals by detecting tokens that contain spaces/newlines or
-     * are followed by original quotes is not possible here. To keep Claro beginner-friendly,
-     * unresolved words become variable lookup if known, otherwise plain text. */
     if (rt_has(rt, t))
         return rt_get(rt, t);
     if (isalpha((unsigned char)t[0]) || strchr(t, '.')) {
-        rt_error(rt, "", 0, "I do not know the variable \"%s\" yet.", t);
+        const char *best = suggest_variable_name(t, rt->locals, rt->globals);
+        if (best)
+            rt_error(rt, "", 0, VARIABLE_HINT, t, best);
+        else
+            rt_error(rt, "", 0, UNKNOWN_VARIABLE, t);
         return v_none();
     }
     return v_str(t);
@@ -1155,17 +1172,17 @@ static Value parse_primary(Runtime *rt, Tokens *ts) {
 static Value parse_unary(Runtime *rt, Tokens *ts) {
     Value v, out;
     if (ts->depth >= CLARO_MAX_EXPR_DEPTH) {
-        rt_error(rt, "", 0, "Expression nesting exceeds the safe limit of 128. Simplify the expression.");
+        expression_error(ts, "Expression nesting exceeds the safe limit of 128. Simplify the expression.");
         return v_none();
     }
     ts->depth++;
     if (tok_match(ts, "NOT")) {
         v = parse_unary(rt, ts);
-        out = v_bool(!v_truth(v));
+        out = rt ? v_bool(!v_truth(v)) : v_none();
         value_free(v);
     } else if (tok_match(ts, "-")) {
         v = parse_unary(rt, ts);
-        out = v_num(-v_number(v));
+        out = rt ? v_num(-v_number(v)) : v_none();
         value_free(v);
     } else
         out = parse_primary(rt, ts);
@@ -1182,9 +1199,15 @@ static Value parse_mul(Runtime *rt, Tokens *ts) {
         tok_next(ts);
         {
             Value r = parse_unary(rt, ts);
+            if (!rt)
+                continue;
             if (strcmp(op, "*") == 0)
                 out = v_num(v_number(v) * v_number(r));
-            else if (v_number(r) == 0) {
+            else if (ts->error) {
+                value_free(v);
+                value_free(r);
+                return v_none();
+            } else if (v_number(r) == 0) {
                 rt_error(rt, "", 0, "Cannot divide by zero. Use a number other than zero after /.");
                 value_free(v);
                 value_free(r);
@@ -1208,6 +1231,8 @@ static Value parse_add(Runtime *rt, Tokens *ts) {
         tok_next(ts);
         {
             Value r = parse_mul(rt, ts);
+            if (!rt)
+                continue;
             if (strcmp(op, "+") == 0) {
                 double x, y;
                 int vn = 0, rn = 0;
@@ -1256,6 +1281,8 @@ static Value parse_cmp(Runtime *rt, Tokens *ts) {
         tok_next(ts);
         {
             Value r = parse_add(rt, ts);
+            if (!rt)
+                continue;
             c = value_compare(v, r);
             if (ci_eq(op, "IS") || !strcmp(op, "="))
                 out = v_bool(c == 0);
@@ -1280,7 +1307,7 @@ static Value parse_and(Runtime *rt, Tokens *ts) {
     Value v = parse_cmp(rt, ts);
     while (tok_match(ts, "AND")) {
         Value r = parse_cmp(rt, ts);
-        Value out = v_bool(v_truth(v) && v_truth(r));
+        Value out = rt ? v_bool(v_truth(v) && v_truth(r)) : v_none();
         value_free(v);
         value_free(r);
         v = out;
@@ -1291,25 +1318,49 @@ static Value parse_expr(Runtime *rt, Tokens *ts) {
     Value v = parse_and(rt, ts);
     while (tok_match(ts, "OR")) {
         Value r = parse_and(rt, ts);
-        Value out = v_bool(v_truth(v) || v_truth(r));
+        Value out = rt ? v_bool(v_truth(v) || v_truth(r)) : v_none();
         value_free(v);
         value_free(r);
         v = out;
     }
     return v;
 }
+static Value parse_complete(Runtime *rt, Tokens *ts) {
+    Value v;
+    if (ts->error)
+        return v_none();
+    v = parse_expr(rt, ts);
+    if (!ts->error && !tok_end(ts)) {
+        const char *extra = tok_peek(ts);
+        const char *quote = extra[0] == '\001' ? "\"" : "";
+        if (!strcmp(extra, ")"))
+            ts->error = "Unexpected closing parenthesis. Remove the extra ).";
+        else {
+            claro_snprintf(ts->detail, sizeof(ts->detail),
+                           "Unexpected text after this expression: %s%.*s%s. Put an operator between values.",
+                           quote, 96, *quote ? extra + 1 : extra, quote);
+            ts->error = ts->detail;
+        }
+    }
+    return v;
+}
 static Value eval_expr(Runtime *rt, const char *expr) {
     Tokens ts = tokenize(expr);
-    Value v = v_none();
+    Value v = parse_complete(rt, &ts);
     if (ts.error)
         rt_error(rt, "", 0, "%s", ts.error);
-    else {
-        v = parse_expr(rt, &ts);
-        if (!rt->error && !tok_end(&ts))
-            rt_error(rt, "", 0, "Unexpected text after this expression: %s.", tok_peek(&ts));
-    }
     tokens_free(&ts);
     return v;
+}
+static int expression_syntax(const char *expr, char *msg, size_t size) {
+    Tokens ts = tokenize(expr);
+    int ok;
+    parse_complete(NULL, &ts);
+    ok = !ts.error;
+    if (!ok)
+        claro_snprintf(msg, size, "%s", ts.error);
+    tokens_free(&ts);
+    return ok;
 }
 
 /* Better string token parsing helpers for commands. */
@@ -1399,7 +1450,7 @@ static int split_args(const char *s, char ***out) {
         char c = *p;
         if (c == '"' && (p == s || p[-1] != '\\'))
             inq = !inq;
-        if (!inq) {
+        if (!inq || !c) {
             if (c == '(')
                 depth++;
             else if (c == ')')
@@ -1424,11 +1475,17 @@ static int split_args(const char *s, char ***out) {
     return count;
 }
 static int split_simple_args(const char *s, char ***out) {
-    int count = 0, cap = 0;
+    int count = 0, cap = 0, quoted = 0;
     char **arr = NULL;
-    const char *p = s;
-    if (strchr(s, ','))
-        return split_args(s, out);
+    const char *p;
+    /* A comma inside a text value does not switch DO to comma syntax. */
+    for (p = s; *p; p++) {
+        if (*p == '"' && (p == s || p[-1] != '\\'))
+            quoted = !quoted;
+        if (!quoted && *p == ',')
+            return split_args(s, out);
+    }
+    p = s;
     while (*p) {
         const char *st;
         while (*p && isspace((unsigned char)*p))
@@ -1840,36 +1897,153 @@ static void runtime_free(Runtime *rt) {
 }
 static void scan_functions(Runtime *rt, Program *p, const char *prefix);
 static void line_word(Program *p, int i, char *up, size_t n) {
-    char tmp[512], w[128];
+    char tmp[4096], w[128];
     strncpy(tmp, p->lines[i], sizeof(tmp) - 1);
     tmp[sizeof(tmp) - 1] = 0;
     first_word(trim_inplace(tmp), w, sizeof(w));
     upper_copy(up, w, n);
 }
+typedef struct {
+    const char *open, *close, *hint;
+} BlockRule;
+static const BlockRule block_rules[] = {
+    {"IF", "ENDIF", "END"}, {"TEACH", "LEARNED", "END"},
+    {"DO", "DONE", "END"}, {"FOR", "DONE", "END"},
+    {"REPEAT", "UNTIL", "UNTIL"}, {"TRY", "ENDTRY", "ENDTRY"},
+    {"CLASS", "ENDCLASS", "ENDCLASS"}, {"COMMENT", "ENDCOMMENT", "ENDCOMMENT"},
+    {"START", "ENDTASK", "ENDTASK"}, {NULL, NULL, NULL}
+};
+static const BlockRule *block_rule(const char *up, const char *t) {
+    const BlockRule *r;
+    if (ci_eq(up, "DO") && !find_word_ci(t, "TIMES"))
+        return NULL;
+    if (ci_eq(up, "START") && !starts_ci(t + 5, " TASK"))
+        return NULL;
+    for (r = block_rules; r->open; r++)
+        if (ci_eq(up, r->open))
+            return r;
+    return NULL;
+}
 static int line_is_block_opener(Program *p, int i, const char *up) {
-    char *t;
-    char tmp[512];
-    if (ci_eq(up, "IF") || ci_eq(up, "FOR") || ci_eq(up, "REPEAT") || ci_eq(up, "TEACH") ||
-        ci_eq(up, "TRY") || ci_eq(up, "COMMENT") || ci_eq(up, "CLASS"))
-        return 1;
-    if (ci_eq(up, "DO")) {
-        strncpy(tmp, p->lines[i], sizeof(tmp) - 1);
-        tmp[sizeof(tmp) - 1] = 0;
-        t = trim_inplace(tmp);
-        return find_word_ci(t, "TIMES") != NULL;
-    }
-    if (ci_eq(up, "START")) {
-        strncpy(tmp, p->lines[i], sizeof(tmp) - 1);
-        tmp[sizeof(tmp) - 1] = 0;
-        t = trim_inplace(tmp);
-        return starts_ci(t + 5, " TASK");
-    }
-    return 0;
+    const char *t = p->lines[i];
+    while (isspace((unsigned char)*t))
+        t++;
+    return block_rule(up, t) != NULL;
 }
 static int line_is_block_closer(const char *up) {
-    return ci_eq(up, "END") || ci_eq(up, "ENDIF") || ci_eq(up, "DONE") || ci_eq(up, "UNTIL") ||
-           ci_eq(up, "LEARNED") || ci_eq(up, "ENDTRY") || ci_eq(up, "ENDCOMMENT") ||
-           ci_eq(up, "ENDCLASS") || ci_eq(up, "ENDTASK");
+    const BlockRule *r;
+    for (r = block_rules; r->open; r++)
+        if (ci_eq(up, r->close))
+            return 1;
+    return ci_eq(up, "END");
+}
+
+static void parse_set_parts(const char *t, char **name, char **type, char **expr);
+static int assignment_syntax(const char *t, char *msg, size_t size) {
+    char *name, *type, *expr;
+    int ok = 1;
+    /* Preserve the specific diagnostics for incomplete AS declarations and
+       object fields, whose type syntax differs from simple assignments. */
+    if (find_word_ci(t + 3, "AS") && !find_word_ci(t + 3, "TO"))
+        return 1;
+    parse_set_parts(t, &name, &type, &expr);
+    if (name && !strchr(name, '.') && expr && *expr)
+        ok = expression_syntax(expr, msg, size);
+    free(name);
+    free(type);
+    free(expr);
+    return ok;
+}
+
+/* Check the loaded program before registration/execution, or a checker stream
+   before collecting variables and types. Never evaluate a condition here. */
+static int validate_source(Runtime *rt, Program *p, FILE *f, const char *path) {
+    struct { const BlockRule *rule; int line; } stack[CLARO_MAX_BLOCK_DEPTH];
+    int depth = 0, line = 0, deferred = 0;
+    char buf[4096], msg[256];
+    for (;;) {
+        char *t, w[128], up[64];
+        const BlockRule *rule, *top = depth ? stack[depth - 1].rule : NULL;
+        if (p) {
+            if (line == p->count)
+                break;
+            strncpy(buf, p->lines[line], sizeof(buf) - 1);
+            buf[sizeof(buf) - 1] = 0;
+        } else if (!fgets(buf, sizeof(buf), f))
+            break;
+        line++;
+        t = trim_inplace(buf);
+        if (is_blank_or_comment(t))
+            continue;
+        first_word(t, w, sizeof(w));
+        upper_copy(up, w, sizeof(up));
+        rule = block_rule(up, t);
+        if (!deferred) {
+            if (ci_eq(up, "SAY") || ci_eq(up, "IF") || ci_eq(up, "UNTIL")) {
+                if (!expression_syntax(t + strlen(w), msg, sizeof(msg)))
+                    goto invalid;
+            } else if (ci_eq(up, "SET")) {
+                if (!assignment_syntax(t, msg, sizeof(msg)))
+                    goto invalid;
+            } else if (rule && ci_eq(up, "DO")) {
+                char *count = substr(t + 2, find_word_ci(t, "TIMES"));
+                int ok = expression_syntax(count, msg, sizeof(msg));
+                free(count);
+                if (!ok)
+                    goto invalid;
+            }
+        }
+        if (rule) {
+            if (depth == CLARO_MAX_BLOCK_DEPTH) {
+                claro_snprintf(msg, sizeof(msg), "Block nesting exceeds the safe limit of %d. Simplify the nested blocks.", CLARO_MAX_BLOCK_DEPTH);
+                goto invalid;
+            }
+            /* Comments are inert. During execution keep errors in functions and
+               TRY catchable at the original line. Both checkers inspect them. */
+            if (!deferred && (ci_eq(up, "COMMENT") ||
+                              (rt && (ci_eq(up, "TEACH") || ci_eq(up, "TRY")))))
+                deferred = depth + 1;
+            stack[depth].rule = rule;
+            stack[depth++].line = line;
+        } else if (ci_eq(up, "ELSE") && (!top || !ci_eq(top->open, "IF"))) {
+            strcpy(msg, "ELSE must be inside an IF block.");
+            goto invalid;
+        } else if (ci_eq(up, "CATCH") && (!top || !ci_eq(top->open, "TRY"))) {
+            strcpy(msg, "CATCH must be inside a TRY block.");
+            goto invalid;
+        } else if (line_is_block_closer(up)) {
+            if (!top || (!ci_eq(up, "END") && !ci_eq(up, top->close))) {
+                claro_snprintf(msg, sizeof(msg), "unexpected %s", up);
+                goto invalid;
+            }
+            if (ci_eq(top->open, "REPEAT")) {
+                if (ci_eq(up, "END"))
+                    break; /* report missing UNTIL at REPEAT */
+                if (!*trim_inplace(t + 5)) {
+                    strcpy(msg, "UNTIL needs a stopping condition.");
+                    goto invalid;
+                }
+            }
+            if (depth == deferred)
+                deferred = 0;
+            depth--;
+        }
+    }
+    if (depth) {
+        const BlockRule *rule = stack[depth - 1].rule;
+        line = stack[depth - 1].line;
+        claro_snprintf(msg, sizeof(msg), "%s block opened here needs %s", rule->open, rule->hint);
+        goto invalid;
+    }
+    if (f)
+        rewind(f);
+    return 1;
+invalid:
+    if (rt)
+        rt_error(rt, path, line, "%s", msg);
+    else
+        printf("%s:%d: %s\n", path, line, msg);
+    return 0;
 }
 static int match_block(Program *p, int start, const char *open, const char *close, const char *mid,
                        int *midpos) {
@@ -2765,6 +2939,48 @@ static void scan_functions(Runtime *rt, Program *p, const char *prefix) {
         }
     }
 }
+/* Both spellings use the same argument boundaries in all three modes. */
+static int parse_call_parts(char *t, char **name, char ***parts) {
+    const char *rest, *with;
+    *parts = NULL;
+    if (starts_ci(t, "DO")) {
+        rest = t + 2;
+        *name = unquote_token(&rest);
+        return split_simple_args(rest, parts);
+    }
+    rest = t + 4;
+    with = find_word_ci(rest, "WITH");
+    *name = with ? substr(rest, with) : xstrdup(rest);
+    if (!with || !*trim_inplace((char *)with + 4))
+        return 0;
+    return split_args(with + 4, parts);
+}
+static int empty_argument(char **parts, int count) {
+    int i;
+    for (i = 0; i < count; i++)
+        if (!*parts[i])
+            return 1;
+    return 0;
+}
+#define EMPTY_ARGUMENT "An argument is missing. Put a value on each side of the comma."
+static void arity_message(char *out, size_t size, const char *kind, const char *name,
+                          int expected, int actual) {
+    int missing = actual < expected;
+    int difference = missing ? expected - actual : actual - expected;
+    claro_snprintf(out, size, "%s %s %s %d %s, but this call gives %d. %s %s.",
+                   kind, name, missing ? "needs" : "only accepts", expected,
+                   expected == 1 ? "argument" : "arguments", actual,
+                   missing ? "Add the missing" : "Remove the extra",
+                   difference == 1 ? "argument" : "arguments");
+}
+static int valid_call_count(Runtime *rt, Function *f, const char *kind, int actual) {
+    char msg[512];
+    if (f->pcnt == actual)
+        return 1;
+    arity_message(msg, sizeof(msg), kind, f->name, f->pcnt, actual);
+    rt_error(rt, "", 0, "%s", msg);
+    return 0;
+}
 static int call_object_method(Runtime *rt, const char *name, Value *args, int argc) {
     const char *dot = strchr(name, '.');
     char objname[128], method[128], fname[256], fieldname[256];
@@ -2779,43 +2995,55 @@ static int call_object_method(Runtime *rt, const char *name, Value *args, int ar
     claro_snprintf(objname, sizeof(objname), "%.*s", (int)(dot - name), name);
     claro_snprintf(method, sizeof(method), "%s", dot + 1);
     obj = rt_get(rt, objname);
-    if (obj.type != V_MAP || !obj.map)
+    if (obj.type != V_MAP || !obj.map) {
+        value_free(obj);
         return 0;
+    }
     cv = map_get(obj.map, "class");
-    if (cv.type != V_STR || !cv.str || !cv.str[0])
+    if (cv.type != V_STR || !cv.str || !cv.str[0]) {
+        value_free(cv);
+        value_free(obj);
         return 0;
+    }
     claro_snprintf(fname, sizeof(fname), "%s.%s", cv.str, method);
     f = find_function(rt, fname);
     if (!f) {
         rt_error(rt, "", 0, "%s does not know how to do %s yet.", cv.str, method);
-        return 1;
+        goto method_done;
     }
+    if (!valid_call_count(rt, f, "Method", argc))
+        goto method_done;
     c = find_class(rt, cv.str);
     old = rt->locals;
     rt->locals = NULL;
-    rt_set(rt, "self", obj);
+    env_set(&rt->locals, "self", obj);
     if (c) {
         for (fd = c->fields; fd; fd = fd->next) {
             Value fv = map_get(obj.map, fd->name);
-            rt_set(rt, fd->name, fv);
+            Value metadata = v_str(fd->type);
+            env_set(&rt->locals, fd->name, fv);
+            value_free(fv);
             claro_snprintf(fieldname, sizeof(fieldname), "__type_%s", fd->name);
-            rt_set(rt, fieldname, v_str(fd->type));
+            env_set(&rt->locals, fieldname, metadata);
+            value_free(metadata);
         }
     }
     for (i = 0; i < f->pcnt; i++)
-        rt_set(rt, f->params[i], i < argc ? args[i] : v_none());
+        env_set(&rt->locals, f->params[i], args[i]);
     rt->returning = 0;
     exec_range(rt, f->prog, f->start, f->end);
     if (c) {
         for (fd = c->fields; fd; fd = fd->next) {
             Value fv = rt_get(rt, fd->name);
             map_put(obj.map, fd->name, fv);
+            value_free(fv);
         }
     }
     if (rt->returning) {
-        rt_set(rt, "RESULT", rt->ret);
+        rt_set_global(rt, "RESULT", rt->ret);
         rt->returning = 0;
     }
+    runtime_vars_free(&rt->locals);
     rt->locals = old;
     rt_set(rt, objname, obj);
     if (c) {
@@ -2823,15 +3051,19 @@ static int call_object_method(Runtime *rt, const char *name, Value *args, int ar
             Value fv = map_get(obj.map, fd->name);
             claro_snprintf(fieldname, sizeof(fieldname), "%s.%s", objname, fd->name);
             rt_set_checked(rt, "", 0, fieldname, fd->type, fv);
+            value_free(fv);
         }
     }
+method_done:
+    value_free(cv);
+    value_free(obj);
     return 1;
 }
 static void call_function(Runtime *rt, const char *name, Value *args, int argc) {
     int handled = 0, i;
     Value br = builtin_call(rt, name, args, argc, &handled);
     if (handled) {
-        rt_set(rt, "RESULT", br);
+        rt_set_global(rt, "RESULT", br);
         return;
     }
     if (rt->call_depth >= CLARO_MAX_CALL_DEPTH) {
@@ -2853,17 +3085,18 @@ static void call_function(Runtime *rt, const char *name, Value *args, int argc) 
             rt->call_depth--;
             return;
         }
-        {
+        if (valid_call_count(rt, f, "Function", argc)) {
             Var *old = rt->locals;
             rt->locals = NULL;
             for (i = 0; i < f->pcnt; i++)
-                rt_set(rt, f->params[i], i < argc ? args[i] : v_none());
+                env_set(&rt->locals, f->params[i], args[i]);
             rt->returning = 0;
             exec_range(rt, f->prog, f->start, f->end);
             if (rt->returning) {
-                rt_set(rt, "RESULT", rt->ret);
+                rt_set_global(rt, "RESULT", rt->ret);
                 rt->returning = 0;
             }
+            runtime_vars_free(&rt->locals);
             rt->locals = old;
         }
     }
@@ -2928,6 +3161,8 @@ static void do_import(Runtime *rt, const char *path, const char *ns, const char 
         rt_error(rt, curfile, line, "Could not import file: %s", path);
         return;
     }
+    if (!validate_source(rt, p, NULL, path))
+        return;
     rt->import_stack = (char **)xrealloc(rt->import_stack, sizeof(char *) * (rt->import_depth + 1));
     rt->import_stack[rt->import_depth++] = xstrdup(path);
     for (i = 0; i < p->count; i++) {
@@ -3132,8 +3367,8 @@ static void exec_line_body(Runtime *rt, Program *p, int *pcp, const char *raw) {
                 return;
             }
             rt_set(rt, trim_inplace(var), v_str(out));
-            rt_set(rt, "LASTEXIT", v_num(code));
-            rt_set(rt, "LASTHTTP", v_num(http));
+            rt_set_global(rt, "LASTEXIT", v_num(code));
+            rt_set_global(rt, "LASTHTTP", v_num(http));
             if (status_var && *status_var)
                 rt_set(rt, status_var, v_num(http));
             free(out);
@@ -3170,8 +3405,8 @@ static void exec_line_body(Runtime *rt, Program *p, int *pcp, const char *raw) {
                 return;
             }
             rt_set(rt, trim_inplace(var), v_num(http));
-            rt_set(rt, "LASTEXIT", v_num(code));
-            rt_set(rt, "LASTHTTP", v_num(http));
+            rt_set_global(rt, "LASTEXIT", v_num(code));
+            rt_set_global(rt, "LASTHTTP", v_num(http));
             free(out);
             free(url);
             free(ue);
@@ -3215,8 +3450,8 @@ static void exec_line_body(Runtime *rt, Program *p, int *pcp, const char *raw) {
                     rt_error(rt, p->path, pc + 1, "Could not save HTTP response to file.");
                 if (status_var && *status_var)
                     rt_set(rt, status_var, v_num(http));
-                rt_set(rt, "LASTEXIT", v_num(code));
-                rt_set(rt, "LASTHTTP", v_num(http));
+                rt_set_global(rt, "LASTEXIT", v_num(code));
+                rt_set_global(rt, "LASTHTTP", v_num(http));
                 free(out);
                 free(url);
                 free(path);
@@ -3470,38 +3705,36 @@ static void exec_line_body(Runtime *rt, Program *p, int *pcp, const char *raw) {
         *pcp = end < 0 ? pc : end;
         return;
     }
+    if (!strcmp(up, "CALL") || (!strcmp(up, "DO") && !find_word_ci(t, "TIMES"))) {
+        char *name, **parts;
+        int ac = parse_call_parts(t, &name, &parts), i;
+        if (empty_argument(parts, ac)) {
+            rt_error(rt, p->path, pc + 1, EMPTY_ARGUMENT);
+        } else {
+            Value *args = (Value *)xmalloc(sizeof(Value) * (ac ? ac : 1));
+            for (i = 0; i < ac && !rt->error; i++)
+                args[i] = eval_expr(rt, parts[i]);
+            if (!rt->error)
+                call_function(rt, trim_inplace(name), args, ac);
+            call_args_free(args, i);
+        }
+        split_args_free(parts, ac);
+        free(name);
+        return;
+    }
     if (strcmp(up, "DO") == 0) {
         int end = find_done(p, pc);
         const char *times = find_word_ci(t, "TIMES");
-        if (!times) {
-            const char *pcur = t + 2;
-            char *name = unquote_token(&pcur);
-            char **parts = NULL;
-            int ac = 0, i;
-            Value *args = NULL;
-            char *n = trim_inplace(name);
-            if (*trim_inplace((char *)pcur))
-                ac = split_simple_args(pcur, &parts);
-            args = (Value *)xmalloc(sizeof(Value) * (ac ? ac : 1));
-            for (i = 0; i < ac; i++)
-                args[i] = eval_expr(rt, parts[i]);
-            call_function(rt, n, args, ac);
-            split_args_free(parts, ac);
-            call_args_free(args, ac);
-            free(name);
-            return;
-        } else {
-            char *e = substr(t + 2, times);
-            Value times_value = eval_expr(rt, e);
-            int n = (int)v_number(times_value);
-            int i;
-            value_free(times_value);
-            free(e);
-            for (i = 0; i < n && !rt->error && !rt->returning; i++)
-                exec_range(rt, p, pc + 1, end);
-            *pcp = end < 0 ? pc : end;
-            return;
-        }
+        char *e = substr(t + 2, times);
+        Value times_value = eval_expr(rt, e);
+        int n = (int)v_number(times_value);
+        int i;
+        value_free(times_value);
+        free(e);
+        for (i = 0; i < n && !rt->error && !rt->returning; i++)
+            exec_range(rt, p, pc + 1, end);
+        *pcp = end < 0 ? pc : end;
+        return;
     }
     if (strcmp(up, "FOR") == 0) {
         int end = find_done(p, pc);
@@ -3581,7 +3814,10 @@ static void exec_line_body(Runtime *rt, Program *p, int *pcp, const char *raw) {
             rt_error(rt, p->path, pc + 1, "REPEAT needs UNTIL and a stopping condition.");
             return;
         }
-        cond = p->lines[end] + 5;
+        cond = p->lines[end];
+        while (isspace((unsigned char)*cond))
+            cond++;
+        cond += 5;
         do {
             exec_range(rt, p, pc + 1, end);
             if (rt->error || rt->returning)
@@ -3604,30 +3840,13 @@ static void exec_line_body(Runtime *rt, Program *p, int *pcp, const char *raw) {
     }
     if (strcmp(up, "RETURN") == 0) {
         char *e = expr_after_word(t, "RETURN");
+        value_free(rt->ret);
         rt->ret = eval_expr(rt, e);
         rt->returning = 1;
         free(e);
         return;
     }
-    if (strcmp(up, "CALL") == 0) {
-        char *rest = t + 4;
-        const char *with = find_word_ci(rest, "WITH");
-        char *name = with ? substr(rest, with) : xstrdup(rest);
-        char **parts = NULL;
-        int ac = 0, i;
-        Value *args = NULL;
-        char *n = trim_inplace(name);
-        if (with)
-            ac = split_args(with + 4, &parts);
-        args = (Value *)xmalloc(sizeof(Value) * (ac ? ac : 1));
-        for (i = 0; i < ac; i++)
-            args[i] = eval_expr(rt, parts[i]);
-        call_function(rt, n, args, ac);
-        split_args_free(parts, ac);
-        call_args_free(args, ac);
-        free(name);
-        return;
-    }
+
     if (strcmp(up, "IMPORT") == 0) {
         const char *pcur = t + 6;
         char *path = unquote_token(&pcur);
@@ -4174,7 +4393,7 @@ static void exec_line_body(Runtime *rt, Program *p, int *pcp, const char *raw) {
             Value output = v_str(out);
             rt_set(rt, var, output);
             value_free(output);
-            rt_set(rt, "LASTEXIT", v_num(code));
+            rt_set_global(rt, "LASTEXIT", v_num(code));
             value_free(cv);
             free(out);
             free(cmd);
@@ -4311,8 +4530,10 @@ static int run_file(Runtime *rt, const char *path) {
         fprintf(stderr, "Could not open %s: %s\n", path, strerror(errno));
         return 1;
     }
-    scan_functions(rt, p, "");
-    exec_range(rt, p, 0, p->count);
+    if (validate_source(rt, p, NULL, path)) {
+        scan_functions(rt, p, "");
+        exec_range(rt, p, 0, p->count);
+    }
     rc = rt->error ? 1 : 0;
     if (rt->error && !rt->capture)
         fprintf(stderr, "%s:%d: %s\n", rt->err_file ? rt->err_file : path, rt->err_line,
@@ -4394,6 +4615,34 @@ static int levenshtein(const char *a, const char *b) {
     return i;
 }
 
+/* Only suggest a unique closest visible name. The same binding may be
+   present in both scopes; never show internal type metadata to learners. */
+static const char *suggest_variable_name(const char *word, const Var *locals, const Var *globals) {
+    const char *best = NULL;
+    const Var *v;
+    size_t len = strlen(word);
+    int scope, distance = 3, tied = 0;
+    /* Bound the edit-distance matrix to the checker's name buffer. */
+    if (len > 255)
+        return NULL;
+    for (scope = 0; scope < 2; scope++) {
+        for (v = scope ? globals : locals; v; v = v->next) {
+            size_t n = strlen(v->name);
+            int d;
+            if (n > 255 || n > len + 2 || len > n + 2 || starts_ci(v->name, "__type_"))
+                continue;
+            d = levenshtein(word, v->name);
+            if (d < distance) {
+                best = v->name;
+                distance = d;
+                tied = 0;
+            } else if (d == distance && best && strcmp(best, v->name))
+                tied = 1;
+        }
+    }
+    return tied ? NULL : best;
+}
+
 static const char *suggest_command_name(const char *up) {
     const char *best = NULL;
     int bd = 999, i;
@@ -4445,19 +4694,20 @@ static char *check_between_words(const char *line, const char *a, const char *b)
         return NULL;
     return substr(pa, pb);
 }
-typedef struct CheckBlock {
-    const char *expect;
-    const char *open;
-    int line;
-} CheckBlock;
-static CheckBlock check_block(const char *expect, const char *open, int line) {
-    CheckBlock block;
-    block.expect = expect;
-    block.open = open;
-    block.line = line;
-    return block;
-}
 
+typedef struct TypeArityCheck {
+    char *func;
+    int arity;
+    struct TypeArityCheck *next;
+} TypeArityCheck;
+static TypeArityCheck *collect_function_arity_checks(FILE *f);
+static int type_arity_check_for(TypeArityCheck *checks, const char *func);
+static void free_arities(TypeArityCheck *arities) {
+    while (arities) {
+        TypeArityCheck *next = arities->next;
+        free(arities->func); free(arities); arities = next;
+    }
+}
 static void check_vars_free(Var **vars) {
     Var *v, *next;
     if (!vars)
@@ -4473,19 +4723,25 @@ static void check_vars_free(Var **vars) {
 static int check_file(const char *path) {
     FILE *f = fopen(path, "rb");
     char line[4096];
-    int line_no = 0, errs = 0, sp = 0;
-    CheckBlock stack[256];
-    Var *vars = NULL;
+    int line_no = 0, errs = 0;
+    Var *vars = NULL, *scope_base[CLARO_MAX_BLOCK_DEPTH];
+    int depth = 0, is_function[CLARO_MAX_BLOCK_DEPTH];
+    TypeArityCheck *arities;
+    if (!f) {
+        fprintf(stderr, "Could not open %s\n", path);
+        return 1;
+    }
+    if (!validate_source(NULL, NULL, f, path)) {
+        fclose(f);
+        return 1;
+    }
+    arities = collect_function_arity_checks(f);
     check_add_var(&vars, "RESULT");
     check_add_var(&vars, "LASTERROR");
     check_add_var(&vars, "LASTERRORFILE");
     check_add_var(&vars, "LASTERRORLINE");
     check_add_var(&vars, "LASTEXIT");
     check_add_var(&vars, "LASTHTTP");
-    if (!f) {
-        fprintf(stderr, "Could not open %s\n", path);
-        return 1;
-    }
     while (fgets(line, sizeof(line), f)) {
         char tmp[4096], up[64], w[128];
         char *t;
@@ -4497,6 +4753,22 @@ static int check_file(const char *path) {
             continue;
         first_word(t, w, sizeof(w));
         upper_copy(up, w, sizeof(up));
+        /* validate_source already checked nesting and balanced endpoints.
+           Only TEACH ends a scope, not an inner IF, loop or TRY. */
+        if (block_rule(up, t)) {
+            scope_base[depth] = vars;
+            is_function[depth++] = ci_eq(up, "TEACH");
+        } else if (line_is_block_closer(up) && depth > 0) {
+            depth--;
+            if (is_function[depth]) {
+                while (vars != scope_base[depth]) {
+                    Var *local = vars;
+                    vars = local->next;
+                    free(local->name);
+                    free(local);
+                }
+            }
+        }
         if (!known_command(up)) {
             const char *sug = suggest_command_name(up);
             printf("%s:%d: I do not know the command \"%s\".", path, line_no, w);
@@ -4507,29 +4779,11 @@ static int check_file(const char *path) {
             continue;
         }
 
-        if (sp >= CLARO_MAX_BLOCK_DEPTH &&
-            (!strcmp(up, "IF") || !strcmp(up, "TEACH") || !strcmp(up, "CLASS") ||
-             !strcmp(up, "FOR") || !strcmp(up, "TRY") || !strcmp(up, "COMMENT") ||
-             !strcmp(up, "REPEAT") || (!strcmp(up, "DO") && find_word_ci(t, "TIMES")) ||
-             (!strcmp(up, "START") && starts_ci(t + 5, " TASK")))) {
-            printf("%s:%d: Block nesting exceeds the safe limit of 128. Simplify the nested blocks.\n",
-                   path, line_no);
-            errs++;
-            sp = 0;
-            break;
-        }
-
         if (!strcmp(up, "IF")) {
             if (!*trim_inplace(t + 2)) {
                 printf("%s:%d: IF needs a condition. Try: IF score = 10\n", path, line_no);
                 errs++;
             }
-            stack[sp++] = check_block("ENDIF", "IF", line_no);
-        } else if (!strcmp(up, "CLASS")) {
-            stack[sp++] = check_block("ENDCLASS", "CLASS", line_no);
-        } else if (!strcmp(up, "START")) {
-            if (starts_ci(t + 5, " TASK"))
-                stack[sp++] = check_block("ENDTASK", "START", line_no);
         } else if (!strcmp(up, "NEW")) {
             char *name = check_var_after_as(t);
             if (name) {
@@ -4564,11 +4818,21 @@ static int check_file(const char *path) {
                 split_args_free(parameters, count);
                 /* function_name points into the borrowed line buffer. */
             }
-            stack[sp++] = check_block("LEARNED", "TEACH", line_no);
-        } else if (!strcmp(up, "DO")) {
-            if (find_word_ci(t, "TIMES")) {
-                stack[sp++] = check_block("DONE", "DO", line_no);
+        } else if ((!strcmp(up, "DO") && !find_word_ci(t, "TIMES")) || !strcmp(up, "CALL")) {
+            char *name, **parts, msg[512];
+            int actual = parse_call_parts(t, &name, &parts);
+            char *call = trim_inplace(name);
+            int expected = type_arity_check_for(arities, call);
+            if (empty_argument(parts, actual)) {
+                printf("%s:%d: %s\n", path, line_no, EMPTY_ARGUMENT);
+                errs++;
+            } else if (expected >= 0 && expected != actual) {
+                arity_message(msg, sizeof(msg), "Function", call, expected, actual);
+                printf("%s:%d: %s\n", path, line_no, msg);
+                errs++;
             }
+            split_args_free(parts, actual);
+            free(name);
         } else if (!strcmp(up, "FOR")) {
             char *name = NULL;
             if (find_word_ci(t, "EACH")) {
@@ -4604,37 +4868,6 @@ static int check_file(const char *path) {
                     }
                 }
             }
-            stack[sp++] = check_block("DONE", "FOR", line_no);
-        } else if (!strcmp(up, "TRY")) {
-            stack[sp++] = check_block("ENDTRY", "TRY", line_no);
-        } else if (!strcmp(up, "COMMENT")) {
-            stack[sp++] = check_block("ENDCOMMENT", "COMMENT", line_no);
-        } else if (!strcmp(up, "REPEAT")) {
-            stack[sp++] = check_block("UNTIL", "REPEAT", line_no);
-        } else if (!strcmp(up, "ELSE")) {
-            if (sp == 0 || strcmp(stack[sp - 1].expect, "ENDIF") != 0) {
-                printf("%s:%d: ELSE must be inside an IF block.\n", path, line_no);
-                errs++;
-            }
-        } else if (!strcmp(up, "CATCH")) {
-            if (sp == 0 || strcmp(stack[sp - 1].expect, "ENDTRY") != 0) {
-                printf("%s:%d: CATCH must be inside a TRY block.\n", path, line_no);
-                errs++;
-            }
-        } else if (!strcmp(up, "ENDIF") || !strcmp(up, "LEARNED") || !strcmp(up, "DONE") ||
-                   !strcmp(up, "ENDTRY") || !strcmp(up, "ENDCOMMENT") || !strcmp(up, "ENDCLASS") ||
-                   !strcmp(up, "ENDTASK") || !strcmp(up, "UNTIL") || !strcmp(up, "END")) {
-            if (!strcmp(up, "END")) {
-                if (sp == 0) {
-                    printf("%s:%d: unexpected END\n", path, line_no);
-                    errs++;
-                } else
-                    sp--;
-            } else if (sp == 0 || strcmp(stack[sp - 1].expect, up) != 0) {
-                printf("%s:%d: unexpected %s\n", path, line_no, up);
-                errs++;
-            } else
-                sp--;
         }
 
         if (!strcmp(up, "HAS")) {
@@ -4658,7 +4891,10 @@ static int check_file(const char *path) {
                     check_add_var(&vars, name);
                 free(name);
             } else {
-                char *name = substr(t + 3, to);
+                char *name, *type, *expr;
+                parse_set_parts(t, &name, &type, &expr);
+                free(type);
+                free(expr);
                 if (!*trim_inplace(name)) {
                     printf("%s:%d: SET needs a variable name. Try: SET score 0\n", path,
                            line_no);
@@ -4761,24 +4997,11 @@ static int check_file(const char *path) {
                     !ci_eq(tok, "AND") && !ci_eq(tok, "OR") && !ci_eq(tok, "NOT") &&
                     !ci_eq(tok, "IS") && !ci_eq(tok, "LIST") && !ci_eq(tok, "MAP") &&
                     !env_find(vars, tok)) {
-                    Var *v = vars;
-                    char *best = NULL;
-                    int bd = 999;
-                    while (v) {
-                        int d = levenshtein(tok, v->name);
-                        if (d < bd) {
-                            bd = d;
-                            best = v->name;
-                        }
-                        v = v->next;
-                    }
-                    if (best && bd <= 2)
-                        printf(
-                            "%s:%d: I do not know the variable \"%s\" yet. Did you mean \"%s\"?\n",
-                            path, line_no, tok, best);
+                    const char *best = suggest_variable_name(tok, vars, NULL);
+                    if (best)
+                        printf("%s:%d: " VARIABLE_HINT "\n", path, line_no, tok, best);
                     else
-                        printf("%s:%d: I do not know the variable \"%s\" yet.\n", path, line_no,
-                               tok);
+                        printf("%s:%d: " UNKNOWN_VARIABLE "\n", path, line_no, tok);
                     errs++;
                 }
             }
@@ -4786,17 +5009,10 @@ static int check_file(const char *path) {
         }
     }
     fclose(f);
-    while (sp > 0) {
-        CheckBlock b = stack[--sp];
-        const char *ending = b.expect;
-        if (!strcmp(b.open, "IF") || !strcmp(b.open, "TEACH") ||
-            !strcmp(b.open, "DO") || !strcmp(b.open, "FOR"))
-            ending = "END";
-        printf("%s:%d: %s block opened here needs %s\n", path, b.line, b.open, ending);
-        errs++;
-    }
+
     if (errs == 0)
         printf("OK\n");
+    free_arities(arities);
     check_vars_free(&vars);
     return errs ? 1 : 0;
 }
@@ -5001,7 +5217,7 @@ static const char *container_member_type(const char *type, const char *kind) {
     claro_snprintf(buf, sizeof(buf), "%s", p);
     return trim_inplace(buf);
 }
-static void parse_set_for_typecheck2(const char *t, char **name, char **type, char **expr) {
+static void parse_set_parts(const char *t, char **name, char **type, char **expr) {
     const char *rest = t + 3;
     const char *to = find_word_ci(rest, "TO");
     const char *as = find_word_ci(rest, "AS");
@@ -5077,11 +5293,6 @@ typedef struct TypeMethodCheck {
     char *method;
     struct TypeMethodCheck *next;
 } TypeMethodCheck;
-typedef struct TypeArityCheck {
-    char *func;
-    int arity;
-    struct TypeArityCheck *next;
-} TypeArityCheck;
 typedef struct TypeReturnCheck {
     char *func;
     char *type;
@@ -5540,10 +5751,7 @@ static void type_checks_free(TypeParamCheck *params, TypeArityCheck *arities,
         free(params->func); free(params->param); free(params->type); free(params);
         params = next;
     }
-    while (arities) {
-        TypeArityCheck *next = arities->next;
-        free(arities->func); free(arities); arities = next;
-    }
+    free_arities(arities);
     while (returns) {
         TypeReturnCheck *next = returns->next;
         free(returns->func); free(returns->type); free(returns); returns = next;
@@ -5561,7 +5769,7 @@ static int typecheck_file(const char *path) {
     FILE *f = fopen(path, "rb");
     char line[4096];
     int line_no = 0, errs = 0;
-    Var *types = NULL;
+    Var *types = NULL, *outer_types = NULL;
     TypeParamCheck *param_checks = NULL;
     TypeFieldCheck *field_checks = NULL;
     TypeMethodCheck *method_checks = NULL;
@@ -5582,6 +5790,10 @@ static int typecheck_file(const char *path) {
     int branch_returned[64], branch_has_else[64];
     if (!f) {
         fprintf(stderr, "Could not open %s\n", path);
+        return 1;
+    }
+    if (!validate_source(NULL, NULL, f, path)) {
+        fclose(f);
         return 1;
     }
     param_checks = collect_function_param_type_checks(f);
@@ -5777,8 +5989,16 @@ static int typecheck_file(const char *path) {
             }
             {
                 int pi;
-                for (pi = 0; pi < pcnt; pi++)
-                    type_env_set(&types, params[pi], "ANY");
+                if (!in_teach)
+                    outer_types = types;
+                for (pi = 0; pi < pcnt; pi++) {
+                    Var *param = NULL;
+                    type_env_set(&param, params[pi], "ANY");
+                    if (param) {
+                        param->next = types;
+                        types = param;
+                    }
+                }
             }
             current_func[0] = 0;
             current_method[0] = 0;
@@ -5848,6 +6068,13 @@ static int typecheck_file(const char *path) {
                            path, line_no, strchr(current_func, '.') ? "Method" : "Function",
                            current_func, need, need);
                     errs++;
+                }
+                while (types != outer_types) {
+                    Var *local = types;
+                    types = local->next;
+                    free(local->name);
+                    value_free(local->val);
+                    free(local);
                 }
                 in_teach = 0;
                 current_func[0] = 0;
@@ -5925,7 +6152,7 @@ static int typecheck_file(const char *path) {
                 free(typed_type);
                 continue;
             }
-            parse_set_for_typecheck2(t, &name, &type, &expr);
+            parse_set_parts(t, &name, &type, &expr);
             if (name && *trim_inplace(name)) {
                 char *nt = trim_inplace(name);
                 char *tt = type ? trim_inplace(type) : NULL;
@@ -6417,17 +6644,13 @@ static int typecheck_file(const char *path) {
             char **parts = NULL;
             int ac = 0, i, is_method = 0;
             char lookup[256], display[256];
-            if (!strcmp(up, "DO")) {
-                const char *pcur = t + 2;
-                fname = unquote_token(&pcur);
-                if (*trim_inplace((char *)pcur))
-                    ac = split_simple_args(pcur, &parts);
-            } else {
-                char *rest = t + 4;
-                const char *with = find_word_ci(rest, "WITH");
-                fname = with ? substr(rest, with) : xstrdup(rest);
-                if (with && *trim_inplace((char *)with + 4))
-                    ac = split_args(with + 4, &parts);
+            ac = parse_call_parts(t, &fname, &parts);
+            if (empty_argument(parts, ac)) {
+                printf("%s:%d: %s\n", path, line_no, EMPTY_ARGUMENT);
+                errs++;
+                split_args_free(parts, ac);
+                free(fname);
+                continue;
             }
             claro_snprintf(lookup, sizeof(lookup), "%s", trim_inplace(fname));
             claro_snprintf(display, sizeof(display), "%s", lookup);
@@ -6488,29 +6711,16 @@ static int typecheck_file(const char *path) {
             }
             {
                 int expected = type_arity_check_for(arity_checks, lookup);
-                if (expected >= 0 && ac > expected) {
-                    printf("%s:%d: %s %s only accepts %d %s, but this call gives %d. Remove the "
-                           "extra %s.\n",
-                           path, line_no, is_method ? "Method" : "Function", display, expected,
-                           expected == 1 ? "argument" : "arguments", ac,
-                           ac - expected == 1 ? "argument" : "arguments");
-                    errs++;
-                } else if (expected >= 0 && ac < expected) {
-                    int has_checked_missing = 0;
+                if (expected >= 0 && ac != expected) {
                     TypeParamCheck *mpc = param_checks;
-                    while (mpc) {
-                        if (ci_eq(mpc->func, lookup) && mpc->pos >= ac) {
-                            has_checked_missing = 1;
-                            break;
-                        }
+                    char msg[512];
+                    /* Keep the more specific typed missing-parameter hint above. */
+                    while (mpc && !(ci_eq(mpc->func, lookup) && mpc->pos >= ac))
                         mpc = mpc->next;
-                    }
-                    if (!has_checked_missing) {
-                        printf("%s:%d: %s %s needs %d %s, but this call gives %d. Add the missing "
-                               "%s.\n",
-                               path, line_no, is_method ? "Method" : "Function", display, expected,
-                               expected == 1 ? "argument" : "arguments", ac,
-                               expected - ac == 1 ? "argument" : "arguments");
+                    if (ac > expected || !mpc) {
+                        arity_message(msg, sizeof(msg), is_method ? "Method" : "Function",
+                                      display, expected, ac);
+                        printf("%s:%d: %s\n", path, line_no, msg);
                         errs++;
                     }
                 } else if ((!strcmp(up, "DO") || !strcmp(up, "CALL")) && !is_method &&
@@ -6783,12 +6993,12 @@ static int create_new_project(const char *name) {
     claro_snprintf(path, sizeof(path), "%s/claro.project", name);
     claro_snprintf(
         text, sizeof(text),
-        "manifest-version: 1\nname: %s\nmain: main.claro\nversion: v2026.12.11.224517\npackages:\n",
+        "manifest-version: 1\nname: %s\nmain: main.claro\nversion: v2026.12.13.172910\npackages:\n",
         name);
     write_text_file_simple(path, text);
     claro_snprintf(path, sizeof(path), "%s/claro.lock", name);
     write_text_file_simple(path,
-                           "# Claro package lock\nlock-version: 1\nversion: v2026.12.11.224517\n");
+                           "# Claro package lock\nlock-version: 1\nversion: v2026.12.13.172910\n");
     claro_snprintf(path, sizeof(path), "%s/README.md", name);
     write_text_file_simple(
         path, "# My Claro Project\n\nBuild Claro, then run this project with:\n\n```bash\nclaro "
@@ -6885,7 +7095,7 @@ static void ensure_project_file(void) {
     if (!file_exists_simple("claro.project"))
         write_text_file_simple("claro.project",
                                "manifest-version: 1\nname: ClaroProject\nmain: "
-                               "main.claro\nversion: v2026.12.11.224517\npackages:\n");
+                               "main.claro\nversion: v2026.12.13.172910\npackages:\n");
 }
 static char *project_value(const char *key) {
     char *txt = read_file_text("claro.project");
@@ -7011,7 +7221,7 @@ static int write_package_lock(void) {
         free(txt);
         return 0;
     }
-    fputs("# Claro package lock\nlock-version: 1\nversion: v2026.12.11.224517\n", f);
+    fputs("# Claro package lock\nlock-version: 1\nversion: v2026.12.13.172910\n", f);
     p = txt;
     while (*p) {
         char *line = p;
@@ -7494,7 +7704,7 @@ static int package_doctor(void) {
     }
     if (txt && !package_lock_release_version_matches(txt)) {
         printf(
-            "  BAD lock release version: expected exactly one version: v2026.12.11.224517 line\n");
+            "  BAD lock release version: expected exactly one version: v2026.12.13.172910 line\n");
         ok = 0;
     }
     free(txt);
@@ -7658,7 +7868,7 @@ static int run_package_cmd(int argc, char **argv, int arg) {
 static int print_ide_info(void) {
     printf("{\n");
     printf("  \"language\": \"Claro\",\n");
-    printf("  \"version\": \"v2026.12.11.224517\",\n");
+    printf("  \"version\": \"v2026.12.13.172910\",\n");
     printf("  \"file_extensions\": [\".claro\"],\n");
     printf("  \"keywords\": "
            "[\"SAY\",\"ASK\",\"SET\",\"IF\",\"ELSE\",\"ENDIF\",\"END\",\"REPEAT\",\"UNTIL\","
@@ -8008,7 +8218,7 @@ static int run_validate(void) {
     printf(
         "%s\n",
         fails ? "Validation found problems."
-              : "Validation passed. Claro v2026.12.11.224517 foundation checks are ready for use.");
+              : "Validation passed. Claro v2026.12.13.172910 foundation checks are ready for use.");
     return fails ? 1 : 0;
 }
 

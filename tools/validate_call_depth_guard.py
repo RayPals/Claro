@@ -12,12 +12,8 @@ EXPECTED = (
 )
 SCRIPT = """TEACH loop
     CALL loop
-ENDTEACH
-TRY
-    CALL loop
-CATCH
-    SAY LASTERROR
-ENDTRY
+END
+CALL loop
 """
 
 
@@ -36,8 +32,8 @@ def main() -> int:
         print("FAIL: recursion did not produce the documented call-depth error")
         print(output, end="")
         return 1
-    if run.returncode == 0:
-        print("FAIL: runtime error unexpectedly exited successfully")
+    if run.returncode != 1:
+        print(f"FAIL: expected runtime error exit 1, got {run.returncode}")
         return 1
     print("PASS: unbounded recursion stops with the documented call-depth error")
     return 0

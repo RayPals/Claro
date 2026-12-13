@@ -33,6 +33,18 @@ jobs:
         run: python3 tools/validate_msvc6_source.py
       - name: Validate single-file C89 build
         run: python3 tools/validate_c89.py
+      - name: Validate block endings
+        run: python3 tools/validate_block_endings.py
+      - name: Validate function argument counts
+        run: python3 tools/validate_function_arity.py
+      - name: Validate function scope
+        run: python3 tools/validate_function_scope.py
+      - name: Validate expression syntax
+        run: python3 tools/validate_expression_syntax.py
+      - name: Validate variable spelling hints
+        run: python3 tools/validate_variable_hints.py
+      - name: Validate decimal comparison examples
+        run: python3 tools/validate_decimal_comparisons.py
       - name: Validate executable learning path
         run: python3 tools/validate_learning_syntax.py
       - name: Validate diagnostics, error guide and learner pilot code

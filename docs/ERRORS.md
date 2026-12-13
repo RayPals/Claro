@@ -129,8 +129,11 @@ SAY socre
 Message:
 
 ```text
-variable.claro:2: I do not know the variable "socre" yet.
+variable.claro:2: I do not know the variable "socre" yet. Did you mean "score"?
 ```
+
+Compare `socre` with the name after `SET`. The `o` and `c` are swapped.
+Claro suggests a name but never changes your code for you.
 
 One repair:
 
