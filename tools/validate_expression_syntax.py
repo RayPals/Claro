@@ -36,6 +36,25 @@ with tempfile.TemporaryDirectory() as tmp:
     ]:
         verify('SAY ' + expr, error=message)
         verify('SAY "must not print"\nSAY ' + expr, error=message, line=2)
+    for word in ('NUMBER', 'TEXT', 'YESNO', 'BOOL', 'BOOLEAN', 'LIST', 'MAP', 'OBJECT', 'ANY'):
+        for text in (word, word.lower(), ' ' + word + ' '):
+            verify(f'SET temp   "{text}"\nSAY temp', text + '\n')
+    verify('SET label "TeXt" + "!"\nSAY label', 'TeXt!\n')
+    verify('SET label TEXT "number"\nSET n NUMBER 4\nSAY label\nSAY n', 'number\n4\n')
+    verify('SET label TO "LIST"\nSAY label', 'LIST\n')
+    for expr, message in [('2 +', operand), ('(2 + 3', closing),
+                          ('2 3', 'Unexpected text after this expression: 3. Put an operator between values.')]:
+        verify('SET items LIST\nADD ' + expr + ' TO items', error=message, line=2)
+        verify('TEACH plus x\nRETURN ' + expr + '\nEND\nDO plus 2', error=message, line=2)
+    verify('SAY "must not print"\nADD 2 + TO items', error=operand, line=2)
+    verify('TEACH plus x RETURNS NUMBER\nRETURN x +\nEND\nDO plus 2', error=operand, line=2)
+    for statement in ('ADD 2', 'ADD TO items', 'ADD 2 TO'):
+        verify(statement, error='ADD needs a value and a list. Try: ADD 2 TO items.')
+    verify('SET items LIST\nTRY\nADD 1 / 0 TO items\nCATCH\nCOUNT items AS n\nSAY n\nENDTRY', '0\n', modes=('run',))
+    verify('SET items LIST\nTRY\nADD 2\nCATCH\nSAY LASTERRORLINE\nENDTRY', '3\n', modes=('run',))
+    verify('SET items LIST\nADD "go TO town" TO items\nADD (2 + 3) TO items\nFOR EACH item IN items\nSAY item\nEND', 'go TO town\n5\n')
+    verify('TEACH plus x\nRETURN x + 1\nEND\nDO plus 2\nSAY RESULT', '3\n')
+    verify('SET items LIST\nTRY\nADD 2 + TO items\nCATCH\nSAY LASTERRORLINE\nCOUNT items AS n\nSAY n\nENDTRY', '3\n0\n', modes=('run',))
     verify('SET score 2 +', error=operand)
     verify('SET score TO (2 + 3', error=closing)
     verify('SET score NUMBER 2 3', error='Unexpected text after this expression: 3. Put an operator between values.')

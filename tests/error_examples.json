@@ -52,5 +52,59 @@
     "diagnostic": "variable.claro:2: I do not know the variable \"socre\" yet. Did you mean \"score\"?",
     "repair": "SET score 10\nSAY score\n",
     "output": "10\n"
+  },
+  {
+    "name": "Two ELSE lines",
+    "filename": "two_else_lines.claro",
+    "mode": "check",
+    "code": "IF NO\n    SAY 1\nELSE\n    SAY 2\nELSE\n    SAY 3\nEND\n",
+    "diagnostic": "two_else_lines.claro:5: This IF already has an ELSE on line 3. Remove the second ELSE or start a new IF.",
+    "repair": "IF NO\n    SAY 1\nELSE\n    SAY 2\nEND\n",
+    "output": "2\n"
+  },
+  {
+    "name": "Two CATCH lines",
+    "filename": "two_catch_lines.claro",
+    "mode": "check",
+    "code": "TRY\nSAY 1\nCATCH\nSAY 2\nCATCH\nSAY 3\nENDTRY\n",
+    "diagnostic": "two_catch_lines.claro:5: This TRY already has a CATCH on line 3. Keep just one CATCH.",
+    "repair": "TRY\nSAY 1\nCATCH\nSAY 2\nENDTRY\n",
+    "output": "1\n"
+  },
+  {
+    "name": "ELSE without IF",
+    "filename": "else_without_if.claro",
+    "mode": "check",
+    "code": "ELSE\n",
+    "diagnostic": "else_without_if.claro:1: ELSE needs an IF. Put ELSE before the END of your IF.",
+    "repair": "IF NO\n    SAY 1\nELSE\n    SAY 2\nEND\n",
+    "output": "2\n"
+  },
+  {
+    "name": "CATCH without TRY",
+    "filename": "catch_without_try.claro",
+    "mode": "check",
+    "code": "CATCH\n",
+    "diagnostic": "catch_without_try.claro:1: CATCH needs a TRY. Put CATCH before ENDTRY.",
+    "repair": "TRY\n    SAY 1\nCATCH\n    SAY 2\nENDTRY\n",
+    "output": "1\n"
+  },
+  {
+    "name": "Wrong ending",
+    "filename": "wrong_ending.claro",
+    "mode": "check",
+    "code": "IF NO\nDONE\n",
+    "diagnostic": "wrong_ending.claro:2: DONE cannot close the IF on line 1. Use END instead.",
+    "repair": "IF NO\nEND\n",
+    "output": ""
+  },
+  {
+    "name": "Extra END",
+    "filename": "extra_end.claro",
+    "mode": "check",
+    "code": "END\n",
+    "diagnostic": "extra_end.claro:1: There is no open block for END. Remove this extra END.",
+    "repair": "SAY 1\n",
+    "output": "1\n"
   }
 ]

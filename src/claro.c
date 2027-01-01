@@ -1,5 +1,5 @@
 /*
-  Claro v2026.12.13.172910 - Networking Reliability Release
+  Claro v2027.01.01.151628 - Networking Reliability Release
 
   A compact, buildable Claro interpreter focused on the beginner-friendly
   teaching core: readable commands, simple expressions, functions, collections,
@@ -45,7 +45,7 @@ int pclose(FILE *stream);
 #define F_OK 0
 #endif
 
-#define CLARO_VERSION "Claro v2026.12.13.172910"
+#define CLARO_VERSION "Claro v2027.01.01.151628"
 #define CLARO_MAX_CALL_DEPTH 256
 #define CLARO_MAX_EXPR_DEPTH 128
 #define CLARO_MAX_BLOCK_DEPTH 128
@@ -1401,6 +1401,12 @@ static char *unquote_token(const char **ps) {
     *ps = s;
     return str_take(&b);
 }
+/* A quoted value is never a declaration, even when its text names a type. */
+static int starts_quoted_value(const char *s) {
+    while (isspace((unsigned char)*s))
+        s++;
+    return *s == '"';
+}
 static char *expr_after_word(const char *line, const char *word) {
     const char *p = line;
     while (*p && isspace((unsigned char)*p))
@@ -1421,7 +1427,7 @@ static char *substr(const char *a, const char *b) {
     s[b - a] = 0;
     return s;
 }
-static const char *find_word_ci(const char *s, const char *word) {
+static const char *find_word_at_depth(const char *s, const char *word, int top_only) {
     size_t n = strlen(word);
     int inq = 0, depth = 0;
     const char *p = s;
@@ -1433,13 +1439,32 @@ static const char *find_word_ci(const char *s, const char *word) {
                 depth++;
             else if (*p == ')')
                 depth--;
-            if (depth == 0 && (p == s || isspace((unsigned char)p[-1])) &&
+            if ((!top_only || depth == 0) && (p == s || isspace((unsigned char)p[-1])) &&
                 strnicmp2(p, word, n) == 0 && (p[n] == 0 || isspace((unsigned char)p[n])))
                 return p;
         }
         p++;
     }
     return NULL;
+}
+static const char *find_word_ci(const char *s, const char *word) {
+    return find_word_at_depth(s, word, 1);
+}
+/* Keep TO inside quoted text. Recover the delimiter after a missing parenthesis
+   so the expression parser can point out the actual mistake. */
+#define ADD_USAGE "ADD needs a value and a list. Try: ADD 2 TO items."
+static const char *add_separator(const char *t) {
+    const char *item = t + 3, *to = find_word_ci(item, "TO"), *name;
+    if (!to)
+        to = find_word_at_depth(item, "TO", 0);
+    while (isspace((unsigned char)*item))
+        item++;
+    if (!to || item == to)
+        return NULL;
+    name = to + 2;
+    while (isspace((unsigned char)*name))
+        name++;
+    return *name ? to : NULL;
 }
 static int split_args(const char *s, char ***out) {
     int count = 0, cap = 0;
@@ -1957,8 +1982,8 @@ static int assignment_syntax(const char *t, char *msg, size_t size) {
 
 /* Check the loaded program before registration/execution, or a checker stream
    before collecting variables and types. Never evaluate a condition here. */
-static int validate_source(Runtime *rt, Program *p, FILE *f, const char *path) {
-    struct { const BlockRule *rule; int line; } stack[CLARO_MAX_BLOCK_DEPTH];
+static int validate_source(Runtime *rt, Program *p, FILE *f, const char *path, int typecheck) {
+    struct { const BlockRule *rule; int line, branch_line; } stack[CLARO_MAX_BLOCK_DEPTH];
     int depth = 0, line = 0, deferred = 0;
     char buf[4096], msg[256];
     for (;;) {
@@ -1979,11 +2004,25 @@ static int validate_source(Runtime *rt, Program *p, FILE *f, const char *path) {
         upper_copy(up, w, sizeof(up));
         rule = block_rule(up, t);
         if (!deferred) {
-            if (ci_eq(up, "SAY") || ci_eq(up, "IF") || ci_eq(up, "UNTIL")) {
+            if (ci_eq(up, "SAY") || ci_eq(up, "IF") || ci_eq(up, "UNTIL") ||
+                (!typecheck && ci_eq(up, "RETURN"))) {
                 if (!expression_syntax(t + strlen(w), msg, sizeof(msg)))
                     goto invalid;
             } else if (ci_eq(up, "SET")) {
                 if (!assignment_syntax(t, msg, sizeof(msg)))
+                    goto invalid;
+            } else if (ci_eq(up, "ADD")) {
+                const char *to = add_separator(t);
+                char *item;
+                int ok;
+                if (!to) {
+                    strcpy(msg, ADD_USAGE);
+                    goto invalid;
+                }
+                item = substr(t + 3, to);
+                ok = expression_syntax(item, msg, sizeof(msg));
+                free(item);
+                if (!ok)
                     goto invalid;
             } else if (rule && ci_eq(up, "DO")) {
                 char *count = substr(t + 2, find_word_ci(t, "TIMES"));
@@ -2004,16 +2043,31 @@ static int validate_source(Runtime *rt, Program *p, FILE *f, const char *path) {
                               (rt && (ci_eq(up, "TEACH") || ci_eq(up, "TRY")))))
                 deferred = depth + 1;
             stack[depth].rule = rule;
+            stack[depth].branch_line = 0;
             stack[depth++].line = line;
-        } else if (ci_eq(up, "ELSE") && (!top || !ci_eq(top->open, "IF"))) {
-            strcpy(msg, "ELSE must be inside an IF block.");
-            goto invalid;
-        } else if (ci_eq(up, "CATCH") && (!top || !ci_eq(top->open, "TRY"))) {
-            strcpy(msg, "CATCH must be inside a TRY block.");
-            goto invalid;
+        } else if (ci_eq(up, "ELSE") || ci_eq(up, "CATCH")) {
+            int is_else = ci_eq(up, "ELSE");
+            if (!top || !ci_eq(top->open, is_else ? "IF" : "TRY")) {
+                strcpy(msg, is_else ? "ELSE needs an IF. Put ELSE before the END of your IF."
+                                    : "CATCH needs a TRY. Put CATCH before ENDTRY.");
+                goto invalid;
+            }
+            if (stack[depth - 1].branch_line) {
+                claro_snprintf(msg, sizeof(msg), is_else ?
+                    "This IF already has an ELSE on line %d. Remove the second ELSE or start a new IF." :
+                    "This TRY already has a CATCH on line %d. Keep just one CATCH.",
+                    stack[depth - 1].branch_line);
+                goto invalid;
+            }
+            stack[depth - 1].branch_line = line;
         } else if (line_is_block_closer(up)) {
-            if (!top || (!ci_eq(up, "END") && !ci_eq(up, top->close))) {
-                claro_snprintf(msg, sizeof(msg), "unexpected %s", up);
+            if (!top) {
+                claro_snprintf(msg, sizeof(msg), "There is no open block for %s. Remove this extra %s.", up, up);
+                goto invalid;
+            }
+            if (!ci_eq(up, "END") && !ci_eq(up, top->close)) {
+                claro_snprintf(msg, sizeof(msg), "%s cannot close the %s on line %d. Use %s instead.",
+                               up, top->open, stack[depth - 1].line, top->hint);
                 goto invalid;
             }
             if (ci_eq(top->open, "REPEAT")) {
@@ -3161,7 +3215,7 @@ static void do_import(Runtime *rt, const char *path, const char *ns, const char 
         rt_error(rt, curfile, line, "Could not import file: %s", path);
         return;
     }
-    if (!validate_source(rt, p, NULL, path))
+    if (!validate_source(rt, p, NULL, path, 0))
         return;
     rt->import_stack = (char **)xrealloc(rt->import_stack, sizeof(char *) * (rt->import_depth + 1));
     rt->import_stack[rt->import_depth++] = xstrdup(path);
@@ -3602,7 +3656,7 @@ static void exec_line_body(Runtime *rt, Program *p, int *pcp, const char *raw) {
             const char *save = pcur;
             char *maybe = unquote_token(&pcur);
             char *ty = trim_inplace(maybe);
-            if (claro_is_type_word(ty)) {
+            if (!starts_quoted_value(save) && claro_is_type_word(ty)) {
                 char *after = trim_inplace((char *)pcur);
                 Value v = *after ? eval_expr(rt, after) : claro_default_for_type(ty);
                 if (*n)
@@ -3863,13 +3917,15 @@ static void exec_line_body(Runtime *rt, Program *p, int *pcp, const char *raw) {
         return;
     }
     if (strcmp(up, "ADD") == 0) {
-        const char *to = find_word_ci(t, "TO");
-        if (to) {
+        const char *to = add_separator(t);
+        if (!to)
+            rt_error(rt, p->path, pc + 1, ADD_USAGE);
+        else {
             char *ex = substr(t + 3, to);
             char *var = xstrdup(trim_inplace((char *)to + 2));
             Value v = eval_expr(rt, ex);
             Value l = rt_get(rt, var);
-            if (l.type == V_LIST) {
+            if (!rt->error && l.type == V_LIST) {
                 list_add(l.list, v);
                 rt_set(rt, var, l);
             }
@@ -4530,7 +4586,7 @@ static int run_file(Runtime *rt, const char *path) {
         fprintf(stderr, "Could not open %s: %s\n", path, strerror(errno));
         return 1;
     }
-    if (validate_source(rt, p, NULL, path)) {
+    if (validate_source(rt, p, NULL, path, 0)) {
         scan_functions(rt, p, "");
         exec_range(rt, p, 0, p->count);
     }
@@ -4731,7 +4787,7 @@ static int check_file(const char *path) {
         fprintf(stderr, "Could not open %s\n", path);
         return 1;
     }
-    if (!validate_source(NULL, NULL, f, path)) {
+    if (!validate_source(NULL, NULL, f, path, 0)) {
         fclose(f);
         return 1;
     }
@@ -5258,7 +5314,9 @@ static void parse_set_parts(const char *t, char **name, char **type, char **expr
             if (isalpha((unsigned char)*q) && !isupper((unsigned char)*q))
                 uppercase_candidate = 0;
         *name = xstrdup(trim_inplace(var));
-        if (!*remaining && (ci_eq(mt, "LIST") || ci_eq(mt, "MAP"))) {
+        if (starts_quoted_value(after_var)) {
+            *expr = xstrdup(trim_inplace((char *)after_var));
+        } else if (!*remaining && (ci_eq(mt, "LIST") || ci_eq(mt, "MAP"))) {
             /* A bare container word constructs a value, not an empty annotation. */
             *expr = xstrdup(mt);
         } else if (claro_is_type_word(mt)) {
@@ -5792,7 +5850,7 @@ static int typecheck_file(const char *path) {
         fprintf(stderr, "Could not open %s\n", path);
         return 1;
     }
-    if (!validate_source(NULL, NULL, f, path)) {
+    if (!validate_source(NULL, NULL, f, path, 1)) {
         fclose(f);
         return 1;
     }
@@ -6081,10 +6139,21 @@ static int typecheck_file(const char *path) {
                 current_method[0] = 0;
             } else
                 current_class[0] = 0;
-        } else if (!strcmp(up, "RETURN") && current_func[0]) {
-            const char *need = type_return_check_for(return_checks, current_func);
+        } else if (!strcmp(up, "RETURN")) {
+            /* Check syntax here so typed returns retain function/method hints. */
+            char message[256];
             char *return_expr = trim_inplace(t + 6);
-            const char *got = simple_expr_type(types, return_expr);
+            int valid = expression_syntax(return_expr, message, sizeof(message));
+            const char *need, *got;
+            if (!current_func[0]) {
+                if (!valid) {
+                    printf("%s:%d: %s\n", path, line_no, message);
+                    errs++;
+                }
+                continue;
+            }
+            need = type_return_check_for(return_checks, current_func);
+            got = simple_expr_type(types, return_expr);
             return_seen = 1;
             if (nested_blocks == 0)
                 top_level_return_seen = 1;
@@ -6095,13 +6164,15 @@ static int typecheck_file(const char *path) {
                        line_no, strchr(current_func, '.') ? "Method" : "Function", current_func,
                        need, need);
                 errs++;
-            } else if (need && !got) {
+            } else if (!valid || (need && !got)) {
                 char first_value[128];
-                if (return_value_extra_tokens(return_expr, first_value, sizeof(first_value))) {
+                if (need && return_value_extra_tokens(return_expr, first_value, sizeof(first_value))) {
                     printf("%s:%d: %s %s has extra text after return value %s. Keep only one "
                            "expression after RETURN.\n",
                            path, line_no, strchr(current_func, '.') ? "Method" : "Function",
                            current_func, first_value);
+                } else if (!valid) {
+                    printf("%s:%d: %s\n", path, line_no, message);
                 } else {
                     printf("%s:%d: %s %s's return value could not be understood yet. Use a %s "
                            "expression after RETURN.\n",
@@ -6993,12 +7064,12 @@ static int create_new_project(const char *name) {
     claro_snprintf(path, sizeof(path), "%s/claro.project", name);
     claro_snprintf(
         text, sizeof(text),
-        "manifest-version: 1\nname: %s\nmain: main.claro\nversion: v2026.12.13.172910\npackages:\n",
+        "manifest-version: 1\nname: %s\nmain: main.claro\nversion: v2027.01.01.151628\npackages:\n",
         name);
     write_text_file_simple(path, text);
     claro_snprintf(path, sizeof(path), "%s/claro.lock", name);
     write_text_file_simple(path,
-                           "# Claro package lock\nlock-version: 1\nversion: v2026.12.13.172910\n");
+                           "# Claro package lock\nlock-version: 1\nversion: v2027.01.01.151628\n");
     claro_snprintf(path, sizeof(path), "%s/README.md", name);
     write_text_file_simple(
         path, "# My Claro Project\n\nBuild Claro, then run this project with:\n\n```bash\nclaro "
@@ -7095,7 +7166,7 @@ static void ensure_project_file(void) {
     if (!file_exists_simple("claro.project"))
         write_text_file_simple("claro.project",
                                "manifest-version: 1\nname: ClaroProject\nmain: "
-                               "main.claro\nversion: v2026.12.13.172910\npackages:\n");
+                               "main.claro\nversion: v2027.01.01.151628\npackages:\n");
 }
 static char *project_value(const char *key) {
     char *txt = read_file_text("claro.project");
@@ -7221,7 +7292,7 @@ static int write_package_lock(void) {
         free(txt);
         return 0;
     }
-    fputs("# Claro package lock\nlock-version: 1\nversion: v2026.12.13.172910\n", f);
+    fputs("# Claro package lock\nlock-version: 1\nversion: v2027.01.01.151628\n", f);
     p = txt;
     while (*p) {
         char *line = p;
@@ -7704,7 +7775,7 @@ static int package_doctor(void) {
     }
     if (txt && !package_lock_release_version_matches(txt)) {
         printf(
-            "  BAD lock release version: expected exactly one version: v2026.12.13.172910 line\n");
+            "  BAD lock release version: expected exactly one version: v2027.01.01.151628 line\n");
         ok = 0;
     }
     free(txt);
@@ -7868,7 +7939,7 @@ static int run_package_cmd(int argc, char **argv, int arg) {
 static int print_ide_info(void) {
     printf("{\n");
     printf("  \"language\": \"Claro\",\n");
-    printf("  \"version\": \"v2026.12.13.172910\",\n");
+    printf("  \"version\": \"v2027.01.01.151628\",\n");
     printf("  \"file_extensions\": [\".claro\"],\n");
     printf("  \"keywords\": "
            "[\"SAY\",\"ASK\",\"SET\",\"IF\",\"ELSE\",\"ENDIF\",\"END\",\"REPEAT\",\"UNTIL\","
@@ -8218,7 +8289,7 @@ static int run_validate(void) {
     printf(
         "%s\n",
         fails ? "Validation found problems."
-              : "Validation passed. Claro v2026.12.13.172910 foundation checks are ready for use.");
+              : "Validation passed. Claro v2027.01.01.151628 foundation checks are ready for use.");
     return fails ? 1 : 0;
 }
 

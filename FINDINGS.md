@@ -92,3 +92,24 @@ No parser, comparison, or formatting change. No native Windows claim.
 `tools/validate_decimal_comparisons.py` runs the examples in `docs/DECIMALS.md`
 through check, typecheck and run. Whole cents distinguish a one-cent difference;
 explicit bounds accept both endpoints and reject readings on either side.
+
+## Block diagnostics — v2027.01.01.151304
+
+On 068e4fe, the two-ELSE example in docs/ERRORS.md printed both 2 and 3;
+a second CATCH also passed. Track the first branch on each open IF or TRY.
+Check, typecheck and run now flag the duplicate before any output, naming
+the first branch line. Misplaced branches and wrong or extra endings now
+suggest repairs. See tools/validate_block_endings.py and tests/error_examples.json.
+
+## Quoted values and expressions — v2027.01.01.151628
+
+After the block fix, `SET temp "number"` followed by `SAY temp` printed 0
+and typecheck treated the literal as an incomplete declaration. Preserve the
+opening quote before interpreting type words in short SET. All nine type words
+are covered in tools/validate_expression_syntax.py, including case and spacing.
+
+Both checkers accepted `ADD 2 + TO items` and `RETURN x +` in a function.
+They now validate the item and return expressions without evaluating them.
+`ADD (2 + 3 TO items` used to do nothing; it now reports the missing `)`.
+When TRY caught a failed ADD, an empty list grew to one item. Do not append
+on evaluation errors. The regression checks the line and unchanged count.

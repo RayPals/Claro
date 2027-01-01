@@ -142,6 +142,132 @@ SET score 10
 SAY score
 ```
 
+## Two ELSE lines
+
+```claro
+IF NO
+    SAY 1
+ELSE
+    SAY 2
+ELSE
+    SAY 3
+END
+```
+
+```text
+two_else_lines.claro:5: This IF already has an ELSE on line 3. Remove the second ELSE or start a new IF.
+```
+
+One repair:
+
+```claro
+IF NO
+    SAY 1
+ELSE
+    SAY 2
+END
+```
+
+## Two CATCH lines
+
+```claro
+TRY
+SAY 1
+CATCH
+SAY 2
+CATCH
+SAY 3
+ENDTRY
+```
+
+```text
+two_catch_lines.claro:5: This TRY already has a CATCH on line 3. Keep just one CATCH.
+```
+
+One repair:
+
+```claro
+TRY
+SAY 1
+CATCH
+SAY 2
+ENDTRY
+```
+
+## ELSE without IF
+
+```claro
+ELSE
+```
+
+```text
+else_without_if.claro:1: ELSE needs an IF. Put ELSE before the END of your IF.
+```
+
+One repair:
+
+```claro
+IF NO
+    SAY 1
+ELSE
+    SAY 2
+END
+```
+
+## CATCH without TRY
+
+```claro
+CATCH
+```
+
+```text
+catch_without_try.claro:1: CATCH needs a TRY. Put CATCH before ENDTRY.
+```
+
+One repair:
+
+```claro
+TRY
+    SAY 1
+CATCH
+    SAY 2
+ENDTRY
+```
+
+## Wrong ending
+
+```claro
+IF NO
+DONE
+```
+
+```text
+wrong_ending.claro:2: DONE cannot close the IF on line 1. Use END instead.
+```
+
+One repair:
+
+```claro
+IF NO
+END
+```
+
+## Extra END
+
+```claro
+END
+```
+
+```text
+extra_end.claro:1: There is no open block for END. Remove this extra END.
+```
+
+One repair:
+
+```claro
+SAY 1
+```
+
 These teach short `SET` and `END`. Older forms remain supported in
 [compatibility syntax](COMPATIBILITY.md), not required as repairs.
 For a caught error, read its metadata before another error changes it.

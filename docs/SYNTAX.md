@@ -18,6 +18,15 @@ First Hour, numbered lessons, and introductory examples.
 - Save text: `WRITE FILE "note.txt" WITH "Hello"`.
 - Read text: `READ FILE "note.txt" AS note`.
 
+## Text and calculations
+
+`SET label "number"` stores the word `number`, not the number zero.
+Try `SAY label` to see it. Quoted words like `"LIST"` are text too.
+
+Finish a calculation before `TO` or the end of a line. For example, change
+`ADD 2 + TO items` to `ADD 2 + 3 TO items` after `SET items LIST`.
+Inside an action, change `RETURN x +` to `RETURN x + 1` to add one to `x`.
+
 ## Small rules
 
 1. Put one command on each line. Write keywords in uppercase in lessons to make
