@@ -17,6 +17,19 @@ The Linux and Windows archives include lessons, examples, documentation, regress
 fixtures, source and tooling. No compiler or Python is required merely to run the
 included executable and lessons. Developer checks require Python and build tools.
 
+## Native and cross builds
+
+`make` builds only `claro` on Unix or `claro.exe` on Windows (GNU Make and
+GCC). `make test` uses the same executable. Older Linux trees may contain an
+ELF named `claro.exe`: inspect with `file claro.exe` and move it aside if so.
+Do not distribute a renamed Linux executable or run it as a Windows test.
+
+On a provisioned x86-64 Linux build host, use `make package-linux-x64` or
+`make package-windows-x64`. Set `DIST="path to output"` to override `dist/`.
+These targets use the archive builder below and refuse to overwrite archives.
+`python3 tools/validate_native_build.py` checks the host build in a clean path
+with spaces and runs a CRLF script and expectation via `make test`.
+
 ## Build archives
 
 From the repository root on the tested Debian/Ubuntu x86-64 build host:

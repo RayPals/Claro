@@ -4,5 +4,8 @@ claro98.exe
 *.o
 *.obj
 *.out
+!tests/*.out
+support/vscode/*.vsix
+/dist/
 .DS_Store
 Thumbs.db

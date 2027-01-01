@@ -16,6 +16,9 @@ For each attempted task record:
 - What worked independently:
 - What help or clarification was requested:
 - Exact confusing instruction/error and its filename/line:
+- Could they find the next step using their preferred controls?
+- Was the question visible or announced before typing?
+- Was the mistake location and suggested change clear?
 - Whether the suggested repair helped:
 - Learner's suggested change:
 

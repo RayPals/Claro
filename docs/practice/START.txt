@@ -1,0 +1,68 @@
+Try Claro at your own pace
+
+We are testing the instructions, not you.
+You can ask for help, take breaks or stop at any time.
+You do not need to share your name or any personal information.
+Use your usual keyboard, text size, screen reader or other tools.
+
+Before you start
+
+Ask the person helping you to open a terminal in your practice folder.
+Ask them to show you how to stop a program with Control and C.
+You can read these steps aloud or ask someone else to read them.
+
+1. Say hello
+
+Run one command. Choose the one for your computer.
+
+Windows:
+.\claro.exe 1.claro
+
+Linux:
+./claro 1.claro
+
+Press Enter. You should see or hear: Hello!
+Open 1.claro in a text editor. Change Hello! to Hi!
+Keep the double quotes. Save the file.
+Run the same command again. What changed?
+
+2. Try a pretend name
+
+Use the same command, but change 1.claro to 2.claro.
+When Claro asks for a name, type Sam and press Enter.
+You should get: Hello Sam
+Try Jo instead. What happens?
+
+3. Change a number
+
+Run 3.claro. The answer is 3.
+Open 3.claro. Change 2 to 5. Save it.
+What do you think the answer will be? Run it to find out.
+
+You can finish here. The rest is optional.
+
+4. Make a choice
+
+Run 4.claro. It says: More than one
+Change 2 to 0. Save it and run it again.
+It should now say: One or less
+
+5. Repeat a message
+
+Run 5.claro. Count how often you get the word Again.
+Change 3 to 2. Save and run it again.
+
+6. Save a file
+
+This step writes a file called practice.txt in this folder.
+If you already have a file with that name, skip this step.
+Run 6.claro. Open practice.txt. It should say: My first file
+
+Optional: fix a mistake
+
+In 1.claro, replace SAY with PRNT. Save the file and run it.
+What does the message suggest? You can ask for a hint.
+To fix it, put SAY back. Save the file and run it again.
+
+What would you change about these instructions?
+You can answer in your own words or skip the question.

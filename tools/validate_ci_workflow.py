@@ -8,6 +8,8 @@ WORKFLOW = ROOT / ".forgejo" / "workflows" / "ci.yml"
 
 REQUIRED_COMMANDS = [
     "./claro validate",
+    "python3 tools/validate_test_runner.py",
+    "python3 tools/validate_lsp_helper.py",
     "python3 tools/validate_typecheck_diagnostics.py",
     "python3 tools/validate_version_convention.py",
     "python3 tools/validate_package_security.py",
@@ -15,6 +17,7 @@ REQUIRED_COMMANDS = [
     "python3 tools/validate_reliability.py",
     "python3 tools/validate_learning_syntax.py",
     "python3 tools/validate_c89.py",
+    "python3 tools/validate_native_build.py",
     "python3 tools/validate_msvc6_source.py",
     "python3 tools/validate_documentation_status.py",
     "python3 tools/validate_error_locations.py",

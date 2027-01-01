@@ -1,8 +1,8 @@
 # Claro Editor and IDE Support Plan
 
-Current release: **Claro v1.18.26**
-
-Claro has an IDE metadata/helper foundation. It does not yet have a complete editor extension or LSP experience.
+The desktop extension in `support/vscode` provides highlighting and snippets.
+The JSON helper supports saved and unsaved checks but is not a language server.
+See [IDE setup](IDE.md) for installation and verification.
 
 ## Ready now
 
@@ -16,7 +16,7 @@ Claro has an IDE metadata/helper foundation. It does not yet have a complete edi
 
 Give beginners fast, friendly feedback while they type, without requiring them to understand compiler internals.
 
-## Suggested phases
+## Phases (1 and 2 implemented; 3–7 planned)
 
 1. Syntax highlighting grammar for `.claro` files.
 2. Editor snippets for common beginner patterns.

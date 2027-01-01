@@ -113,3 +113,42 @@ They now validate the item and return expressions without evaluating them.
 `ADD (2 + 3 TO items` used to do nothing; it now reports the missing `)`.
 When TRY caught a failed ADD, an empty list grew to one item. Do not append
 on evaluation errors. The regression checks the line and unchanged count.
+
+## Golden runner — v2027.01.01.152503
+
+The old runner silently skipped unpaired scripts, passed empty suites and leaked
+64 bytes on an isolated 01_hello run. The updated runner reports counts, frees
+the runtime after each fixture and passes that isolated leak check. The new
+44_language_correctness fixture covers quoted text and failed list additions.
+
+Open Linux memory findings: `python3 tools/validate_test_runner.py --sanitize`
+returned 1. All 52 outputs matched in normal mode. LeakSanitizer reported
+9,596 bytes in 147 allocations across 15 isolated fixtures. These are observed
+paths, not necessarily distinct causes. Reproduce before changing ownership.
+
+Fixture | Bytes | Allocations
+--- | ---: | ---:
+`02_collections` | 492 | 7
+`05_quotes_everywhere` | 518 | 7
+`13_raise` | 5 | 1
+`15_for_each_map` | 980 | 18
+`17_stdlib_text` | 411 | 7
+`19_stdlib_math_random_csv` | 2097 | 24
+`20_csv_quotes` | 2939 | 34
+`28_text_list_helpers` | 408 | 4
+`32_text_polish` | 76 | 8
+`35_type_hardening` | 514 | 10
+`37_object_field_types` | 7 | 1
+`38_network_mock` | 73 | 4
+`39_http_save` | 38 | 2
+`41_stdlib_path` | 116 | 7
+`42_stdlib_collections` | 922 | 13
+
+## Pilot recovery — v2027.01.01.153919
+
+`PRNT "Hello!"` in the optional exercise previously gave the SAY hint only
+in check. Typecheck reported success and run gave no repair. The three modes
+now share the command hint. Runtime failures remain catchable. Experimental
+SDL examples now report unavailable support rather than a false SAY hint.
+The pilot tests keyboard input over pipes, not assistive technology or human
+comprehension. No observations or participant results were generated.

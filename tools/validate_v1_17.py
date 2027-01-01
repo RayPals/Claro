@@ -38,11 +38,13 @@ def build():
 def main():
     build()
     run([sys.executable, "tools/validate_c89.py"])
+    run([sys.executable, "tools/validate_native_build.py"])
     run([sys.executable, "tools/validate_msvc6_source.py"])
     out = run([str(EXE), "--version"])
-    if "Claro v2027.01.01.151628" not in out:
+    if "Claro v2027.01.01.153919" not in out:
         raise SystemExit("Wrong version string")
     run([str(EXE), "test"])
+    run([sys.executable, "tools/validate_test_runner.py"])
     run([str(EXE), "validate"])
     run([sys.executable, "tools/validate_first_hour.py"])
     run([sys.executable, "tools/validate_division.py"])
@@ -66,7 +68,7 @@ def main():
     run([sys.executable, "tools/validate_version_convention.py"])
     run([sys.executable, "tools/validate_documentation_status.py"])
     run([str(EXE), "examples/networking.claro"])
-    print("v2027.01.01.151628 validation complete")
+    print("v2027.01.01.153919 validation complete")
 
 if __name__ == "__main__":
     main()

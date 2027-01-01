@@ -1,5 +1,5 @@
 /*
-  Claro v2027.01.01.151628 - Networking Reliability Release
+  Claro v2027.01.01.153919 - Networking Reliability Release
 
   A compact, buildable Claro interpreter focused on the beginner-friendly
   teaching core: readable commands, simple expressions, functions, collections,
@@ -45,7 +45,7 @@ int pclose(FILE *stream);
 #define F_OK 0
 #endif
 
-#define CLARO_VERSION "Claro v2027.01.01.151628"
+#define CLARO_VERSION "Claro v2027.01.01.153919"
 #define CLARO_MAX_CALL_DEPTH 256
 #define CLARO_MAX_EXPR_DEPTH 128
 #define CLARO_MAX_BLOCK_DEPTH 128
@@ -1963,6 +1963,17 @@ static int line_is_block_closer(const char *up) {
     return ci_eq(up, "END");
 }
 
+static int known_command(const char *up);
+static const char *suggest_command_name(const char *up);
+static void unknown_command_hint(char *msg, size_t size, const char *word, const char *up) {
+    const char *suggestion = suggest_command_name(up);
+    if (ci_eq(up, "SDL"))
+        claro_snprintf(msg, size, "SDL is not available in this build of Claro.");
+    else if (suggestion)
+        claro_snprintf(msg, size, "I do not know the command \"%s\". Did you mean \"%s\"?", word, suggestion);
+    else
+        claro_snprintf(msg, size, "I do not know the command \"%s\".", word);
+}
 static void parse_set_parts(const char *t, char **name, char **type, char **expr);
 static int assignment_syntax(const char *t, char *msg, size_t size) {
     char *name, *type, *expr;
@@ -2004,6 +2015,10 @@ static int validate_source(Runtime *rt, Program *p, FILE *f, const char *path, i
         upper_copy(up, w, sizeof(up));
         rule = block_rule(up, t);
         if (!deferred) {
+            if (typecheck && !known_command(up)) {
+                unknown_command_hint(msg, sizeof(msg), w, up);
+                goto invalid;
+            }
             if (ci_eq(up, "SAY") || ci_eq(up, "IF") || ci_eq(up, "UNTIL") ||
                 (!typecheck && ci_eq(up, "RETURN"))) {
                 if (!expression_syntax(t + strlen(w), msg, sizeof(msg)))
@@ -4551,7 +4566,11 @@ static void exec_line_body(Runtime *rt, Program *p, int *pcp, const char *raw) {
         strcmp(up, "END") == 0 || strcmp(up, "WAIT") == 0) {
         return;
     }
-    rt_error(rt, p->path, pc + 1, "Unknown command: %s", w);
+    {
+        char msg[256];
+        unknown_command_hint(msg, sizeof(msg), w, up);
+        rt_error(rt, p->path, pc + 1, "%s", msg);
+    }
 }
 static void exec_line(Runtime *rt, Program *p, int *pcp, const char *raw) {
     const char *saved_file = rt->active_file;
@@ -4826,11 +4845,9 @@ static int check_file(const char *path) {
             }
         }
         if (!known_command(up)) {
-            const char *sug = suggest_command_name(up);
-            printf("%s:%d: I do not know the command \"%s\".", path, line_no, w);
-            if (sug)
-                printf(" Did you mean \"%s\"?", sug);
-            printf("\n");
+            char msg[256];
+            unknown_command_hint(msg, sizeof(msg), w, up);
+            printf("%s:%d: %s\n", path, line_no, msg);
             errs++;
             continue;
         }
@@ -6922,6 +6939,11 @@ static char *read_file_text(const char *path) {
     str_init(&b);
     while ((c = fgetc(f)) != EOF)
         str_ch(&b, (char)c);
+    if (ferror(f)) {
+        free(b.s);
+        fclose(f);
+        return NULL;
+    }
     fclose(f);
     return str_take(&b);
 }
@@ -6946,33 +6968,65 @@ static char *read_test_expectation(const char *path) {
     free(raw);
     return str_take(&normalized);
 }
-static int run_one_test(const char *path) {
-    char outpath[512];
-    char *dot;
-    char *expect, *got;
-    int rc, ok;
+typedef struct { int passed, failed, skipped; } TestCounts;
+static int test_regular_file(const char *path) {
+    struct stat st;
+    if (stat(path, &st) != 0)
+        return errno == ENOENT ? 0 : -1;
+#ifdef _WIN32
+    return (st.st_mode & _S_IFREG) ? 1 : -1;
+#else
+    return S_ISREG(st.st_mode) ? 1 : -1;
+#endif
+}
+static void run_one_test(const char *name, TestCounts *counts, int verbose) {
+    char path[512], outpath[512];
+    char *expect;
+    const char *got;
+    int rc, ok, state;
     Runtime rt;
-    claro_snprintf(outpath, sizeof(outpath), "%s", path);
-    dot = strrchr(outpath, '.');
-    if (dot)
-        strcpy(dot, ".out");
-    expect = read_test_expectation(outpath);
-    if (!expect)
-        return 0;
+    if (!str_ends_with(name, ".claro"))
+        return;
+    if (strlen(name) + sizeof("tests/") > sizeof(path)) {
+        fprintf(stderr, "Test path too long: %s\n", name);
+        counts->failed++;
+        return;
+    }
+    claro_snprintf(path, sizeof(path), "tests/%s", name);
+    if (test_regular_file(path) != 1)
+        return;
+    strcpy(outpath, path);
+    strcpy(strrchr(outpath, '.'), ".out");
+    state = test_regular_file(outpath);
+    if (!state) {
+        counts->skipped++;
+        if (verbose)
+            printf("SKIP %s (no .out file)\n", path);
+        return;
+    }
+    expect = state == 1 ? read_test_expectation(outpath) : NULL;
+    if (!expect) {
+        printf("FAIL %s (cannot read %s)\n", path, outpath);
+        counts->failed++;
+        return;
+    }
     rt_init(&rt);
     rt.capture = 1;
     rc = run_file(&rt, path);
-    got = rt.captured.s ? xstrdup(rt.captured.s) : xstrdup("");
+    got = rt.captured.s ? rt.captured.s : "";
     ok = (rc == 0 && strcmp(got, expect) == 0);
     printf("%s %s\n", ok ? "PASS" : "FAIL", path);
-    if (!ok)
+    if (ok)
+        counts->passed++;
+    else {
+        counts->failed++;
         printf("Expected:\n%s\nGot:\n%s\n", expect, got);
+    }
     free(expect);
-    free(got);
-    return ok ? 0 : 1;
+    runtime_free(&rt);
 }
-static int run_tests(void) {
-    int fails = 0;
+static int run_tests(int verbose) {
+    TestCounts counts = {0, 0, 0};
 #ifndef _WIN32
     DIR *d = opendir("tests");
     struct dirent *de;
@@ -6980,13 +7034,8 @@ static int run_tests(void) {
         fprintf(stderr, "No tests directory\n");
         return 1;
     }
-    while ((de = readdir(d))) {
-        if (strstr(de->d_name, ".claro")) {
-            char path[512];
-            claro_snprintf(path, sizeof(path), "tests/%s", de->d_name);
-            fails += run_one_test(path);
-        }
-    }
+    while ((de = readdir(d)) != NULL)
+        run_one_test(de->d_name, &counts, verbose);
     closedir(d);
 #else
     struct _finddata_t fd;
@@ -6997,19 +7046,21 @@ static int run_tests(void) {
     intptr_t h;
 #endif
     h = _findfirst("tests/*.claro", &fd);
-    if (h == -1) {
-        fprintf(stderr, "No tests directory\n");
+    if (h != -1) {
+        do {
+            run_one_test(fd.name, &counts, verbose);
+        } while (_findnext(h, &fd) == 0);
+        _findclose(h);
+    }
+#endif
+    printf("Golden tests: %d passed, %d failed, %d skipped (no .out file)\n",
+           counts.passed, counts.failed, counts.skipped);
+    if (!counts.passed && !counts.failed) {
+        printf("FAIL: No golden tests ran. Check tests/ for matching .claro and .out files.\n");
         return 1;
     }
-    do {
-        char path[512];
-        claro_snprintf(path, sizeof(path), "tests/%s", fd.name);
-        fails += run_one_test(path);
-    } while (_findnext(h, &fd) == 0);
-    _findclose(h);
-#endif
-    printf("%s: %d failure(s)\n", fails ? "FAIL" : "PASS", fails);
-    return fails ? 1 : 0;
+    printf("%s: %d failure(s)\n", counts.failed ? "FAIL" : "PASS", counts.failed);
+    return counts.failed ? 1 : 0;
 }
 
 static int write_text_file_simple(const char *path, const char *text) {
@@ -7064,12 +7115,12 @@ static int create_new_project(const char *name) {
     claro_snprintf(path, sizeof(path), "%s/claro.project", name);
     claro_snprintf(
         text, sizeof(text),
-        "manifest-version: 1\nname: %s\nmain: main.claro\nversion: v2027.01.01.151628\npackages:\n",
+        "manifest-version: 1\nname: %s\nmain: main.claro\nversion: v2027.01.01.153919\npackages:\n",
         name);
     write_text_file_simple(path, text);
     claro_snprintf(path, sizeof(path), "%s/claro.lock", name);
     write_text_file_simple(path,
-                           "# Claro package lock\nlock-version: 1\nversion: v2027.01.01.151628\n");
+                           "# Claro package lock\nlock-version: 1\nversion: v2027.01.01.153919\n");
     claro_snprintf(path, sizeof(path), "%s/README.md", name);
     write_text_file_simple(
         path, "# My Claro Project\n\nBuild Claro, then run this project with:\n\n```bash\nclaro "
@@ -7166,7 +7217,7 @@ static void ensure_project_file(void) {
     if (!file_exists_simple("claro.project"))
         write_text_file_simple("claro.project",
                                "manifest-version: 1\nname: ClaroProject\nmain: "
-                               "main.claro\nversion: v2027.01.01.151628\npackages:\n");
+                               "main.claro\nversion: v2027.01.01.153919\npackages:\n");
 }
 static char *project_value(const char *key) {
     char *txt = read_file_text("claro.project");
@@ -7292,7 +7343,7 @@ static int write_package_lock(void) {
         free(txt);
         return 0;
     }
-    fputs("# Claro package lock\nlock-version: 1\nversion: v2027.01.01.151628\n", f);
+    fputs("# Claro package lock\nlock-version: 1\nversion: v2027.01.01.153919\n", f);
     p = txt;
     while (*p) {
         char *line = p;
@@ -7775,7 +7826,7 @@ static int package_doctor(void) {
     }
     if (txt && !package_lock_release_version_matches(txt)) {
         printf(
-            "  BAD lock release version: expected exactly one version: v2027.01.01.151628 line\n");
+            "  BAD lock release version: expected exactly one version: v2027.01.01.153919 line\n");
         ok = 0;
     }
     free(txt);
@@ -7939,14 +7990,16 @@ static int run_package_cmd(int argc, char **argv, int arg) {
 static int print_ide_info(void) {
     printf("{\n");
     printf("  \"language\": \"Claro\",\n");
-    printf("  \"version\": \"v2027.01.01.151628\",\n");
+    printf("  \"version\": \"v2027.01.01.153919\",\n");
     printf("  \"file_extensions\": [\".claro\"],\n");
     printf("  \"keywords\": "
            "[\"SAY\",\"ASK\",\"SET\",\"IF\",\"ELSE\",\"ENDIF\",\"END\",\"REPEAT\",\"UNTIL\","
            "\"TEACH\",\"TAKES\",\"RETURNS\",\"CHECK\",\"TYPE\",\"LEARNED\",\"DO\",\"CALL\","
            "\"WITH\",\"RETURN\",\"CLASS\",\"HAS\",\"NEW\",\"IMPORT\",\"TRY\",\"CATCH\",\"ENDTRY\","
            "\"START TASK\",\"YIELD\",\"WAIT TASK\",\"TASK STATUS\",\"HTTP CHECK\",\"HTTP "
-           "GET\",\"HTTP SAVE\",\"OPEN WINDOW\"],\n");
+           "GET\",\"HTTP SAVE\",\"OPEN WINDOW\",\"CLEAR SCREEN\",\"DRAW TEXT\",\"UPDATE SCREEN\","
+    );
+    printf("\"CLOSE WINDOW\",\"TYPE OF\",\"CHECK TYPE\",\"ADD\",\"COUNT\",\"FOR\",\"FOR EACH\",\"IN\",\"TIMES\",\"READ FILE\",\"WRITE FILE\"],\n");
     printf("  \"types\": [\"NUMBER\",\"TEXT\",\"YESNO\",\"LIST\",\"LIST OF TEXT\",\"LIST OF "
            "NUMBER\",\"LIST OF YESNO\",\"MAP\",\"MAP OF TEXT\",\"MAP OF NUMBER\",\"MAP OF "
            "YESNO\",\"OBJECT\",\"ANY\"],\n");
@@ -7963,6 +8016,9 @@ static int print_ide_info(void) {
            "tests\"}\n");
     printf("  ],\n");
     printf("  \"snippets\": [\n");
+    printf("    {\"name\": \"ask_name\", \"prefix\": \"ask\", \"body\": \"ASK \\\"Name? \\\" name\\nSAY \\\"Hello \\\" + name\"},\n");
+    printf("    {\"name\": \"repeat_times\", \"prefix\": \"times\", \"body\": \"DO 3 TIMES\\n    SAY \\\"Hi\\\"\\nEND\"},\n");
+    printf("    {\"name\": \"shopping_list\", \"prefix\": \"list\", \"body\": \"SET items LIST\\nADD \\\"milk\\\" TO items\\nFOR EACH item IN items\\n    SAY item\\nEND\"},\n");
     printf("    {\"name\": \"hello\", \"prefix\": \"say\", \"body\": \"SAY \\\"Hello!\\\"\"},\n");
     printf("    {\"name\": \"if_else\", \"prefix\": \"if\", \"body\": \"IF condition\\n    SAY "
            "\\\"Yes\\\"\\nELSE\\n    SAY \\\"No\\\"\\nEND\"},\n");
@@ -7988,7 +8044,7 @@ static void print_help(void) {
     printf("Usage:\n");
     printf("  claro file.claro              Run a Claro script\n");
     printf("  claro run                     Run main.claro in this folder\n");
-    printf("  claro test                    Run the built-in tests\n");
+    printf("  claro test [--verbose]        Run golden tests; --verbose lists skips\n");
     printf("  claro check file.claro        Check a script for beginner mistakes\n");
     printf("  claro typecheck file.claro    Check simple static types\n");
     printf("  claro fmt file.claro          Print a formatted version\n");
@@ -8083,7 +8139,7 @@ static int run_validate(void) {
     printf("%s\n", CLARO_VERSION);
     printf("Stable package validation:\n");
     fails += run_doctor();
-    fails += run_tests();
+    fails += run_tests(0);
     printf("Checking lessons and main examples:\n");
     for (i = 0; checks[i]; i++) {
         printf("  %s\n", checks[i]);
@@ -8289,7 +8345,7 @@ static int run_validate(void) {
     printf(
         "%s\n",
         fails ? "Validation found problems."
-              : "Validation passed. Claro v2027.01.01.151628 foundation checks are ready for use.");
+              : "Validation passed. Claro v2027.01.01.153919 foundation checks are ready for use.");
     return fails ? 1 : 0;
 }
 
@@ -8310,7 +8366,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (strcmp(argv[arg], "test") == 0)
-        return run_tests();
+        return run_tests(arg + 1 < argc && !strcmp(argv[arg + 1], "--verbose"));
     if (strcmp(argv[arg], "repl") == 0)
         return run_repl();
     if (strcmp(argv[arg], "examples") == 0)

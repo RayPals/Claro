@@ -2,8 +2,32 @@
   "scopeName": "source.claro",
   "name": "Claro",
   "patterns": [
-    { "name": "keyword.control.claro", "match": "\\b(SAY|ASK|SET|IF|ELSE|END|REPEAT|TEACH|DO|CLASS|NEW|START|TASK|HTTP|OPEN|WINDOW|DRAW|UPDATE|CLOSE|TYPE|CHECK|IS)\\b" },
-    { "name": "storage.type.claro", "match": "\\b(NUMBER|TEXT|YESNO|LIST|MAP|OBJECT|ANY)\\b" },
-    { "name": "string.quoted.double.claro", "begin": "\"", "end": "\"" }
+    {
+      "name": "comment.line.number-sign.claro",
+      "match": "^\\s*#.*$"
+    },
+    {
+      "name": "string.quoted.double.claro",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.claro",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "constant.language.claro",
+      "match": "(?i)\\b(YES|NO)\\b"
+    },
+    {
+      "name": "keyword.control.claro",
+      "match": "(?i)\\b(SAY|ASK|SET|IF|ELSE|ENDIF|END|REPEAT|UNTIL|TEACH|DO|RETURN|FOR|EACH|IN|TIMES|ADD|TO|COUNT|AS|READ|WRITE|FILE|WITH|CLASS|NEW|START|TASK|HTTP|OPEN|WINDOW|DRAW|UPDATE|CLOSE|TYPE|CHECK|IS|TRY|CATCH|ENDTRY|IMPORT|RETURNS|YIELD|WAIT|STATUS|ENDTASK)\\b"
+    },
+    {
+      "name": "storage.type.claro",
+      "match": "(?i)\\b(NUMBER|TEXT|YESNO|LIST|MAP|OBJECT|ANY)\\b"
+    }
   ]
 }

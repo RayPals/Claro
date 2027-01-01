@@ -1,0 +1,6 @@
+SET score 2
+IF score > 1
+    SAY "More than one"
+ELSE
+    SAY "One or less"
+END

@@ -8,6 +8,12 @@ Use [current status](CURRENT_STATUS.md) for scope, not older feature roadmaps.
 The [ready-to-run pilot kit](LEARNER_PILOT.md) includes short tasks and a
 [blank feedback form](LEARNER_FEEDBACK_TEMPLATE.md). No real session is implied.
 
+The [plain-text learner guide](practice/START.txt) is separate from the
+observer notes. Run `python3 tools/validate_learner_pilot.py` to check the
+starter files, five edits, prompt timing over a pipe, and mistake recovery.
+This does not test screen-reader announcements, terminal focus, visual
+comfort, comprehension or independent use. Observe those with permission.
+
 ## Before a session
 
 - Use a build whose platform was actually tested; check `claro --version`.

@@ -1,0 +1,2 @@
+SET score 2
+SAY score + 1

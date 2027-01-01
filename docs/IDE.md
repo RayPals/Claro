@@ -8,6 +8,19 @@ claro ide
 
 It prints JSON that editor plugins and helper tools can read without scraping docs.
 
+## VS Code starter extension
+
+In VS Code run **Extensions: Install from VSIX...**, select the Claro VSIX,
+then open a `.claro` file. Use **Snippets: Insert Snippet** or type `ask`,
+`times` or `list` and press Ctrl+Space. Highlighting and snippets work without
+running Claro. The extension does not run diagnostics automatically.
+
+To rebuild: run `make`, refresh `support/vscode/claro.code-snippets` from the
+`vscode-snippets` command below, then run `vsce package --no-dependencies`
+from `support/vscode` with the VS Code extension packaging CLI installed.
+Keep generated VSIX files outside the source tree. The extension version is
+independent of the Claro build timestamp.
+
 ## Fields
 
 - `language`: language display name.
@@ -40,11 +53,22 @@ The helper is intentionally small and command-based so editor plugins can use it
 python support/lsp/claro_lsp_stub.py metadata
 python support/lsp/claro_lsp_stub.py completions
 python support/lsp/claro_lsp_stub.py diagnostics file.claro
+python support/lsp/claro_lsp_stub.py diagnostics --stdin draft.claro < file.claro
+python support/lsp/claro_lsp_stub.py vscode-snippets
 ```
+
+Build Claro first. `CLARO_EXE` overrides the binary. Metadata and completions
+come from that binary, not a second keyword list. Paths are relative to the
+caller. `--stdin` checks a temporary copy of UTF-8 source and reports the
+supplied filename without saving over it. Only `check` and `typecheck` run.
+Exit 0 returns JSON on stdout (including errors in source); `[]` means no
+reported problems. Exit 2 returns a JSON `error` on stderr for invocation or
+file failures. Do not clear existing editor warnings on a failed invocation.
 
 `diagnostics` returns a JSON list with:
 
-- `source`: `claro check` or `claro typecheck`
+- `source`: first checker reporting the issue
+- `sources`: all reporting checkers; identical messages on the same line appear once
 - `file`: normalized file path
 - `line`: 1-based line number
 - `severity`: currently `error`

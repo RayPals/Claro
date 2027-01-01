@@ -24,6 +24,31 @@ The [reliability runner](RELIABILITY.md) includes leak-enabled ASan/UBSan learni
 coverage. Read each exit status and skip; a disabled sanitizer or platform skip
 is not a pass for that boundary. No test suite proves arbitrary-program safety.
 
+## Golden test discovery
+
+`./claro test` compares each top-level `tests/*.claro` with its matching `.out`.
+`./claro test --verbose` names scripts skipped because they have no `.out`.
+These include import helpers and negative typecheck cases. A skip is not a
+pass or a measure of coverage by other validators. Subfolders are not scanned.
+A mismatch, unreadable expectation, runtime failure or empty suite exits 1.
+
+When adding a golden test, include both files and its basename (without the
+extension) in `tests/golden.txt`. Run `python3 tools/validate_test_runner.py`.
+It tests the CLI in temporary suites and checks the repository inventory in
+both directions, so a deleted expectation cannot silently shrink coverage.
+
+For a separate Linux memory audit, run `python3 tools/validate_test_runner.py --sanitize`.
+This builds with GCC, ASan, leak detection and UBSan, then runs each golden
+pair in its own temporary workspace. Failures produce individual logs and a
+nonzero exit. This diagnostic is separate from the normal gate; see `FINDINGS.md`.
+
+## Learner pilot checks
+
+`python3 tools/validate_learner_pilot.py` tests the starter programs,
+plain-text output, input timing and recovery. Set `CLARO_EXE` to check a
+built executable. See [observer guidance](LEARNER_PILOT.md) for what still
+requires real participants and their preferred assistive tools.
+
 ## Small changes and teaching examples
 
 ```bash

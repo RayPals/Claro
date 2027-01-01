@@ -8,7 +8,7 @@ Claro helps beginners learn programming through readable commands, simple rules,
 and small programs. Accessibility for people with learning disabilities is a
 core design goal; it still needs testing with learners.
 
-Development version: **v2027.01.01.151628**
+Development version: **v2027.01.01.153919**
 
 This is a development snapshot, not a newly published release. See
 [current status](docs/CURRENT_STATUS.md) and the dated

@@ -1,0 +1,78 @@
+{
+  "ask_name": {
+    "scope": "claro",
+    "prefix": "ask",
+    "body": [
+      "ASK \"Name? \" name",
+      "SAY \"Hello \" + name"
+    ]
+  },
+  "repeat_times": {
+    "scope": "claro",
+    "prefix": "times",
+    "body": [
+      "DO 3 TIMES",
+      "    SAY \"Hi\"",
+      "END"
+    ]
+  },
+  "shopping_list": {
+    "scope": "claro",
+    "prefix": "list",
+    "body": [
+      "SET items LIST",
+      "ADD \"milk\" TO items",
+      "FOR EACH item IN items",
+      "    SAY item",
+      "END"
+    ]
+  },
+  "hello": {
+    "scope": "claro",
+    "prefix": "say",
+    "body": [
+      "SAY \"Hello!\""
+    ]
+  },
+  "if_else": {
+    "scope": "claro",
+    "prefix": "if",
+    "body": [
+      "IF condition",
+      "    SAY \"Yes\"",
+      "ELSE",
+      "    SAY \"No\"",
+      "END"
+    ]
+  },
+  "function": {
+    "scope": "claro",
+    "prefix": "teach",
+    "body": [
+      "TEACH name item",
+      "    SAY item",
+      "END"
+    ]
+  },
+  "typed_list": {
+    "scope": "claro",
+    "prefix": "listof",
+    "body": [
+      "SET names AS LIST OF TEXT TO LIST",
+      "ADD \"Ada\" TO names"
+    ]
+  },
+  "task": {
+    "scope": "claro",
+    "prefix": "task",
+    "body": [
+      "START TASK helloTask",
+      "    SAY \"Inside task\"",
+      "    YIELD",
+      "ENDTASK",
+      "TASK STATUS helloTask AS status",
+      "SAY status",
+      "WAIT TASK helloTask"
+    ]
+  }
+}

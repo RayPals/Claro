@@ -1,0 +1,14 @@
+SET label "number"
+SAY label
+SET items LIST
+ADD 2 + 3 TO items
+TRY
+    ADD 1 / 0 TO items
+CATCH
+    SAY LASTERRORLINE
+ENDTRY
+COUNT items AS n
+SAY n
+FOR EACH item IN items
+    SAY item
+END

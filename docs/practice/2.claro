@@ -1,0 +1,2 @@
+ASK "Name? " name
+SAY "Hello " + name

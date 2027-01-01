@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
+import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EXE = ROOT / "claro.exe"
+EXE = ROOT / ("claro.exe" if os.name == "nt" else "claro")
 DOC = ROOT / "docs" / "CONCURRENCY.md"
 
 

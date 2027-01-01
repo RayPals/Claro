@@ -15,6 +15,10 @@ jobs:
         run: make
       - name: Run tests
         run: ./claro test
+      - name: Verify test discovery and golden file coverage
+        run: python3 tools/validate_test_runner.py
+      - name: Verify editor metadata and diagnostic bridge
+        run: python3 tools/validate_lsp_helper.py
       - name: Run current release validation
         run: ./claro validate
       - name: Validate typecheck diagnostics
@@ -33,6 +37,8 @@ jobs:
         run: python3 tools/validate_msvc6_source.py
       - name: Validate single-file C89 build
         run: python3 tools/validate_c89.py
+      - name: Verify native make output and CRLF input
+        run: python3 tools/validate_native_build.py
       - name: Validate block endings
         run: python3 tools/validate_block_endings.py
       - name: Validate function argument counts

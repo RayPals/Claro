@@ -17,6 +17,19 @@ Let the learner predict, run and change the program. Observe before giving a
 hint; never leave someone distressed just to measure independence. Record help
 without judging it. Answers/output for observers are in `tests/learner_pilot.json`.
 
+## Set up the learner copy
+
+Copy the contents of [practice](practice/START.txt) and the tested executable
+into a new writable folder. Open the terminal there. On Linux, verify the
+trusted executable has execute permission. Let the learner use `START.txt`
+without the observer notes. Do not overwrite an existing `practice.txt`.
+
+Offer the learner their preferred settings. With permission, note whether
+they can find the next step, hear or see the question before typing, and
+return to the editor after the message. Ask what the hint means before
+explaining it. If the prompt is missed, distinguish a missing prompt from
+a screen reader not announcing it. Record skipped checks as not tried.
+
 ## Say hello
 
 Run this once. Change the message to something you choose and run it again.
@@ -78,7 +91,7 @@ SAY text
 
 ## Gentle mistake and recovery
 
-In the hello task, replace SAY with PRNT, run `claro check practice.claro`, and
+In the hello task, replace SAY with PRNT, rerun `1.claro`, and
 ask what the message suggests. Restore SAY and rerun. This mistake is optional;
 skip it if it adds stress. Do not teach alternative compatibility spellings here.
 

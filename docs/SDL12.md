@@ -2,10 +2,10 @@
 
 SDL 1.2 support is **not included in the current stable executable**.
 
-The `examples/experimental_sdl/` files are design experiments / future examples only. In Claro v2027.01.01.151628, running them with the included `claro.exe` will fail with:
+The `examples/experimental_sdl/` files are design experiments / future examples only. In Claro v2027.01.01.153919, running them with the included `claro.exe` will fail with:
 
 ```text
-Unknown command: SDL
+SDL is not available in this build of Claro.
 ```
 
 ## Current graphics status

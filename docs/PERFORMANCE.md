@@ -1,6 +1,6 @@
 # Claro Performance and Optimization Notes
 
-Current release: **Claro v2027.01.01.151628**
+Current release: **Claro v2027.01.01.153919**
 
 Performance work should come after language behavior is stable and measured. Do not optimize blindly.
 

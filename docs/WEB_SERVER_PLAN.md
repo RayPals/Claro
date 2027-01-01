@@ -1,6 +1,6 @@
 # Claro Web Server Plan
 
-Current release: **Claro v2027.01.01.151628**
+Current release: **Claro v2027.01.01.153919**
 
 Claro currently has beginner HTTP client commands and offline `claro://` test URLs. A web server API is not complete yet.
 
